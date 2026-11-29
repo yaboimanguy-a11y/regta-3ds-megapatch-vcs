@@ -126,7 +126,8 @@ python3 -I tools/vcs/pack_vcs.py --level $D/world/beach:vb \
   and 1,380 TXD, world and shared models together, 642 MB. Every entry is in
   range with a unique name and starts with the right RW chunk, and a sample of
   300 entries parses in librw.
-- **Definitions.** `DATA/MAPS/VCS/vcsworld.ide/.ipl` are written, and
+- **Definitions.** World ids are renumbered compactly from 7941
+  (`--first-id`). `DATA/MAPS/VCS/vcsworld.ide/.ipl` are written, and
   `DATA/gta_vcs.dat` is a stub that lists only the world. Ped, vehicle and
   object definitions, handling and the rest come with the game-tree fork.
 
@@ -139,5 +140,17 @@ python3 -I tools/vcs/pack_vcs.py --level $D/world/beach:vb \
 4. **Pack the output**: `pack_vcs.py` writes the archive and the world
    definitions. Still to do: a `convert-vcs.sh` that runs every step from the
    ISO, hooked into `setup-game.sh revcs`, plus the full `gta_vcs.dat`.
-5. **Fork the game tree**: `stories/` to `vcs/` (`revcs`, `sdmc:/3ds/revcs/`),
-   with world bounds and pools as planned in the megapatch plan.
+5. **Fork the game tree**: done. `vcs/` was copied from `stories/` and builds
+   as `revcs` (see `vcs/README.md`). It has its own identity, the VC world
+   grid, touch-map bounds and VCS-sized pools, and it is registered in
+   `build.sh`, `install-3dsx.sh`, `verify-layout.sh` and the CI matrix.
+   `pack_vcs.py` numbers world buildings from 7941 (`--first-id`).
+6. **Boot to free roam**, the next milestone:
+   - `gta_vcs.dat` with the VCS IDEs (peds, cars, objects from `vcsdump ide`)
+     next to the world;
+   - the data files the engine needs at start-up: handling, weapons, peds,
+     ped stats, surface, timecycle, particles, text (GXT) and animations
+     (PED.IFP);
+   - collision;
+   - replace the ped and vehicle index tables (`ModelIndices.h`);
+   - a scripts-off start that spawns the player.

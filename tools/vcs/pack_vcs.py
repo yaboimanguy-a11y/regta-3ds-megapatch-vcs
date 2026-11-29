@@ -75,6 +75,8 @@ def main():
                     help="converted world level, in priority order (repeatable)")
     ap.add_argument("--models", required=True, help="directory with converted GTA3PS2.IMG files")
     ap.add_argument("--out", required=True, help="output directory")
+    ap.add_argument("--first-id", type=int, default=7941,
+                    help="first model id for world buildings (after VCS's own 0..7940)")
     args = ap.parse_args()
 
     report = []
@@ -147,16 +149,22 @@ def main():
     with open(os.path.join(models_out, "gta3.dir"), "wb") as d:
         d.write(b"".join(dir_entries))
 
+    # Renumber the kept buildings compactly from --first-id so the model table
+    # stays small (the converter numbers each level from its own base).
+    new_id = {}
+    for r in sorted(kept_ide, key=lambda r: int(r[0])):
+        new_id[r[0]] = str(args.first_id + len(new_id))
     with open(os.path.join(maps_out, "vcsworld.ide"), "w") as f:
         f.write("# Vice City Stories world buildings (vcsworld, pack_vcs.py)\nobjs\n")
         for r in sorted(kept_ide, key=lambda r: int(r[0])):
-            f.write(", ".join(r) + "\n")
+            f.write(", ".join([new_id[r[0]]] + r[1:]) + "\n")
         f.write("end\n")
     with open(os.path.join(maps_out, "vcsworld.ipl"), "w") as f:
         f.write("# Vice City Stories world placements (vcsworld, pack_vcs.py)\ninst\n")
         for r in kept_ipl:
-            f.write(", ".join(r) + "\n")
+            f.write(", ".join([new_id[r[0]]] + r[1:]) + "\n")
         f.write("end\n")
+    report.append(f"world model ids {args.first_id}..{args.first_id + len(new_id) - 1}")
     with open(os.path.join(args.out, "DATA", "gta_vcs.dat"), "w") as f:
         f.write("# reVCS level file (stub: world buildings only)\n")
         f.write("IDE DATA\\MAPS\\VCS\\VCSWORLD.IDE\n")
