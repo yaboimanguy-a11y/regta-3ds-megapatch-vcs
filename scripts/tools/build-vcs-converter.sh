@@ -7,9 +7,10 @@
 #
 # Needs: Homebrew llvm + lld (wasm32 target), wasi-libc and wasi-runtimes
 # (brew install llvm lld wasi-libc wasi-runtimes), git, node.
-# Output: $OUT/vcsconv.wasm (per-file MDL->DFF / TEX->TXD / level split) and
+# Output: $OUT/vcsconv.wasm (per-file MDL->DFF / TEX->TXD / level split),
 #         $OUT/vcsdump.wasm (tools/vcs/vcsdump.cpp: IDE/IPL/... dumps and
-#         GTA3PS2.IMG conversion).
+#         GTA3PS2.IMG conversion) and $OUT/vcsworld.wasm
+#         (tools/vcs/vcsworld.cpp: world sectors -> DFF/TXD/IDE/IPL).
 set -eu
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -53,5 +54,8 @@ echo "building vcsdump.wasm"
 "$CXX" $FLAGS -Dmain=storiesconv_main -c librwgta/tools/storiesconv/storiesconv.cpp -o storiesconv_nomain.o
 # shellcheck disable=SC2086
 "$CXX" $FLAGS @srcs-lib.txt storiesconv_nomain.o "$root/tools/vcs/vcsdump.cpp" $LDFLAGS -o "$OUT/vcsdump.wasm"
+echo "building vcsworld.wasm"
+# shellcheck disable=SC2086
+"$CXX" $FLAGS @srcs-lib.txt storiesconv_nomain.o "$root/tools/vcs/vcsworld.cpp" $LDFLAGS -o "$OUT/vcsworld.wasm"
 cp "$root/tools/vcs/runwasi.mjs" "$OUT/"
-echo "ok: $OUT/vcsconv.wasm $OUT/vcsdump.wasm"
+echo "ok: $OUT/vcsconv.wasm $OUT/vcsdump.wasm $OUT/vcsworld.wasm"

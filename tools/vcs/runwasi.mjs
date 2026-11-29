@@ -7,7 +7,9 @@ const [, , wasmPath, ...args] = argv;
 const preopens = { '.': cwd() };
 if (env.WASI_DATA) preopens['/data'] = env.WASI_DATA;
 if (env.WASI_OUT) preopens['/out'] = env.WASI_OUT;
-const wasi = new WASI({ version: 'preview1', args: [wasmPath, ...args], env: {}, preopens, returnOnExit: true });
+// Only VCS* variables (tool switches such as VCSWORLD_TRACE) reach the program.
+const wasiEnv = Object.fromEntries(Object.entries(env).filter(([k]) => k.startsWith('VCS')));
+const wasi = new WASI({ version: 'preview1', args: [wasmPath, ...args], env: wasiEnv, preopens, returnOnExit: true });
 const mod = await WebAssembly.compile(await readFile(wasmPath));
 const inst = await WebAssembly.instantiate(mod, wasi.getImportObject());
 exit(wasi.start(inst) ?? 0);

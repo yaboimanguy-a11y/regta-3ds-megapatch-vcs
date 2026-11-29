@@ -43,12 +43,70 @@ The sandbox sees only the current directory, plus `$WASI_DATA` as `/data` and
 | `GTA3PS2.IMG` | 652 DFF + 823 TXD, all of which librw reads back, plus 103 raw collision/animation chunks. Two models (`ShpKpr3`, `fingers`) crash storiesconv's `convertStripPS2`. |
 | `BEACH.LVZ` + `.IMG` | 5,414 world sectors split out. Sector contents (building geometry as VU1/VIF packets, instances, textures) are **not converted**; storiesconv's `dumpSector` is a stub. |
 
+## World converter (`tools/vcs/vcsworld.cpp`)
+
+```sh
+B=~/.cache/regta-vcs-converter/bin
+# level files: X.LVZ inflated to x.lvl; the .IMG is read in place
+WASI_DATA=/path/to/iso node --no-warnings $B/runwasi.mjs $B/vcsworld.wasm \
+    beach.lvl /data/BEACH.IMG convert vb 10000
+```
+
+- `stats` prints the level, sector, pass and resource counts.
+- `convert <prefix> <first model id>` writes these files into the current
+  directory:
+  - `<prefix>_NNNN.dff`: one per building id, containing every part from the
+    exported passes;
+  - `<prefix>_sNNN.txd`: one per world sector;
+  - `<prefix>.ide` (objs) and `<prefix>.ipl` (inst);
+  - `<prefix>_top.pgm`: a top-down height image for checking placement.
+
+### How the format works
+- The level chunk holds the resource table plus one sector header per chunk
+  in the `.IMG`, at `globalTab`. Only chunks whose pass lists lie inside them
+  are building sectors; the rest have another layout. The 63 VCS areas
+  supply extra resources.
+- An instance has a building id, a resource id, a half-float bounding sphere
+  and a matrix. The matrix is relative to the sector origin on a 125 x 108.25
+  grid, and also carries the geometry scale (positions are int16 / 32767).
+- A building's geometry is a list of meshes (texture id, uvScale, VIF
+  packets). Each packet holds batches of a triangle strip: V3-16 positions,
+  V2-8 UVs and V4-5 prelight. Batches after the first repeat the strip's
+  last two vertices.
+- Each building is exported in the frame of its first instance: an
+  orthonormalised rotation plus the world position, which go into the IPL.
+  Every part's vertices are transformed into that frame, so the PS2 scale and
+  any part offsets end up baked into the DFF.
+
+### Results (all files read back by librw)
+
+| Level | Buildings | Triangles | TXDs / textures | Size |
+| --- | --- | --- | --- | --- |
+| BEACH (`vb`, ids 10000+) | 3,400 | 638,207 | 317 / 6,764 | 299 MB |
+| MAINLA (`vm`, ids 14000+) | 3,130 | 667,520 | 347 / 7,044 | 314 MB |
+| MALL (`vl`, ids 18000+) | 377 | 279,364 | 26 / 967 | 52 MB |
+
+The combined top view shows the whole map in place: Ocean Beach, Vice
+Point, the islands, Downtown, the Havana and Haiti areas, the airport and the
+stadium.
+
+### Known gaps
+- **Levels overlap.** BEACH and MAINLA both carry the buildings along their
+  shared strip, so the packing step must remove duplicates across levels.
+- **Passes left out for now:** LOD and super-LOD (they need LOD linking) and
+  lights (night geometry, mostly in chunks not yet parsed).
+- **Some packets fail to decode:** 17 parts in BEACH and 28 in MAINLA have
+  VIF layouts the decoder does not accept.
+- **Size:** textures are duplicated per sector TXD and need pooling or
+  compression for the 3DS.
+- **Colour scale:** PS2 vertex colour and texture scale (0x80 = 1.0) still
+  needs checking in game.
+- **Not handled yet:** interiors and building swaps.
+
 ## Next steps (Phase 1: free roam in the VCS map)
-1. **World converter** (`tools/vcs`): turn each sector's building geometry
-   (`sBuildingGeometry`, VIF unpacks) into DFF, and its textures into TXD.
-   Merge with the `game.dat` building/treadable/dummy placements into IPL.
-   References: aap's `storiesview` sector renderer, and gta-vcs-recomp's
-   RSL/XTX notes (GPL: read them, don't copy code).
+1. **World converter**: Phase 1 is done (see above). Still to do: remove
+   duplicates across levels, link LODs, add the lights pass, and shrink the
+   textures.
 2. **Collision**: convert the Leeds `col` chunks to COL1.
 3. **Paths**: build IDE/IPL `path` sections from the path node data.
 4. **Pack the output**: IMG v1 + `.dir` and `DATA/gta_vcs.DAT`, via a
