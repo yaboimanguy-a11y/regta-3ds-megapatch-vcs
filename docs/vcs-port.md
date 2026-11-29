@@ -92,7 +92,7 @@ stadium.
 
 ### Known gaps
 - **Levels overlap.** BEACH and MAINLA both carry the buildings along their
-  shared strip, so the packing step must remove duplicates across levels.
+  shared strip. `pack_vcs.py` removes the duplicates.
 - **Passes left out for now:** LOD and super-LOD (they need LOD linking) and
   lights (night geometry, mostly in chunks not yet parsed).
 - **Some packets fail to decode:** 17 parts in BEACH and 28 in MAINLA have
@@ -103,13 +103,41 @@ stadium.
   needs checking in game.
 - **Not handled yet:** interiors and building swaps.
 
+## Packing (`tools/vcs/pack_vcs.py`)
+
+```sh
+D=~/.cache/regta-vcs-converter/data
+python3 -I tools/vcs/pack_vcs.py --level $D/world/beach:vb \
+    --level $D/world/mainla:vm --level $D/world/mall:vl \
+    --models $D/models --out $D/revcs
+```
+
+- **Duplicates across levels.** Levels are taken in priority order. A building
+  is dropped when an earlier level already has one at the same position whose
+  DFF is byte-identical once texture names are masked; texture names carry the
+  level prefix and that level's own resource id.
+- **Results:**
+  - 1,492 MAINLA copies of BEACH buildings dropped, plus 27 repeats inside
+    BEACH;
+  - 35 buildings that share an origin with a different building are kept
+    (BEACH sea-floor pieces, for example);
+  - the world comes to 5,388 buildings and 557 sector TXDs.
+- **Archive.** `models/gta3.img` + `.dir` (IMG v1) holds 7,420 files: 6,040 DFF
+  and 1,380 TXD, world and shared models together, 642 MB. Every entry is in
+  range with a unique name and starts with the right RW chunk, and a sample of
+  300 entries parses in librw.
+- **Definitions.** `DATA/MAPS/VCS/vcsworld.ide/.ipl` are written, and
+  `DATA/gta_vcs.dat` is a stub that lists only the world. Ped, vehicle and
+  object definitions, handling and the rest come with the game-tree fork.
+
 ## Next steps (Phase 1: free roam in the VCS map)
-1. **World converter**: Phase 1 is done (see above). Still to do: remove
-   duplicates across levels, link LODs, add the lights pass, and shrink the
-   textures.
+1. **World converter**: Phase 1 is done, and duplicates across levels are
+   removed when packing. Still to do: link LODs, add the lights pass, and
+   shrink the textures (642 MB of mostly 32-bit PS2 textures).
 2. **Collision**: convert the Leeds `col` chunks to COL1.
 3. **Paths**: build IDE/IPL `path` sections from the path node data.
-4. **Pack the output**: IMG v1 + `.dir` and `DATA/gta_vcs.DAT`, via a
-   `convert-vcs.sh` hooked into `setup-game.sh revcs`.
+4. **Pack the output**: `pack_vcs.py` writes the archive and the world
+   definitions. Still to do: a `convert-vcs.sh` that runs every step from the
+   ISO, hooked into `setup-game.sh revcs`, plus the full `gta_vcs.dat`.
 5. **Fork the game tree**: `stories/` to `vcs/` (`revcs`, `sdmc:/3ds/revcs/`),
    with world bounds and pools as planned in the megapatch plan.
