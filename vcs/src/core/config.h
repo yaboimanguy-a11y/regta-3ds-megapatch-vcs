@@ -12,14 +12,15 @@ enum Config {
 	MAX_CDIMAGES = 8, // additional cdimages
 	MAX_CDCHANNELS = 5,
 
-	// reVCS: VCS model infos (0..7940) plus ~5,400 converted world buildings.
-	MODELINFOSIZE = 13500,
+	// reVCS: model ids 0..7940 (VCS/LCS bootstrap models), 7941.. world
+	// buildings, 13400.. collision-only world models.
+	MODELINFOSIZE = 17500,
 	TXDSTORESIZE = 2000,
-	COLSTORESIZE = 15,
+	COLSTORESIZE = 32,
 	EXTRADIRSIZE = 256,
 	CUTSCENEDIRSIZE = 512,
 
-	SIMPLEMODELSIZE = 9600,
+	SIMPLEMODELSIZE = 10500,
 	TIMEMODELSIZE = 385,
 	CLUMPMODELSIZE = 10,
 	WEAPONMODELSIZE = 45,

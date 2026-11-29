@@ -10,6 +10,11 @@
 //         | waterpro | markers
 // Output goes to stdout (txd writes the embedded *.txd files to the cwd).
 //
+//        vcsdump game.dat col GTA3PS2.IMG
+// writes every collision area as <area>.col (COL1) into the cwd;
+//        vcsdump game.dat colinst GTA3PS2.IMG [first id] > vcscol.ide
+// also prints the collision-only IDE objs and IPL inst for the world.
+//
 //        vcsdump game.dat img GTA3PS2.IMG <first id>
 // converts every streamed resource from <first id> on into the cwd: models
 // to <name>.dff, texture lists to <name>.txd, collision and animation
@@ -23,6 +28,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <vector>
 
 using namespace rw;
 
@@ -59,6 +65,119 @@ safeName(char *dst, const char *src, const char *fallback, int id)
 	if(n == 0 || (src && strcmp(src, "null") == 0))
 		n = sprintf(dst, "%s_%d", fallback, id);
 	dst[n] = 0;
+}
+
+
+/* ---- collision (Leeds COL2 chunks in GTA3PS2.IMG) -> COL1 ---- */
+struct ColChkEntry { int32 id; CColModel *colmodel; };
+
+static void
+colModelName(char *dst, int id)
+{
+	CBaseModelInfo *mi = id >= 0 && id < gamedata->numModelInfos ? gamedata->modelInfoPtrs[id] : nil;
+	safeName(dst, mi ? mi->name : nil, "vcol", id);
+	dst[21] = 0;	// COL1 names are 22 bytes including the terminator
+}
+
+static void
+put32(std::vector<uint8> &b, uint32 v) { for(int i = 0; i < 4; i++) b.push_back((uint8)(v >> (8*i))); }
+static void
+putf(std::vector<uint8> &b, float f) { uint32 v; memcpy(&v, &f, 4); put32(b, v); }
+
+// One COL1 record: "COLL", size, name[22], model id, then the VC v1 body.
+static void
+writeCol1(FILE *f, const char *name, CColModel *cm)
+{
+	int numVerts = -1;
+	for(int i = 0; i < cm->numTriangles; i++){
+		CColTriangle &t = cm->triangles[i];
+		int hi = t.a/6;
+		if(t.b/6 > hi) hi = t.b/6;
+		if(t.c/6 > hi) hi = t.c/6;
+		if(hi > numVerts) numVerts = hi;
+	}
+	numVerts++;
+	std::vector<uint8> b;
+	putf(b, cm->boundingSphere.radius);
+	putf(b, cm->boundingSphere.center.x); putf(b, cm->boundingSphere.center.y); putf(b, cm->boundingSphere.center.z);
+	putf(b, cm->boundingBox.min.x); putf(b, cm->boundingBox.min.y); putf(b, cm->boundingBox.min.z);
+	putf(b, cm->boundingBox.max.x); putf(b, cm->boundingBox.max.y); putf(b, cm->boundingBox.max.z);
+	put32(b, cm->numSpheres);
+	for(int i = 0; i < cm->numSpheres; i++){
+		CColSphere &sp = cm->spheres[i];
+		putf(b, sp.sph.radius);
+		putf(b, sp.sph.center.x); putf(b, sp.sph.center.y); putf(b, sp.sph.center.z);
+		b.push_back(sp.surface); b.push_back(sp.piece); b.push_back(0); b.push_back(0);
+	}
+	put32(b, 0);	// lines
+	put32(b, cm->numBoxes);
+	for(int i = 0; i < cm->numBoxes; i++){
+		CColBox &bx = cm->boxes[i];
+		putf(b, bx.box.min.x); putf(b, bx.box.min.y); putf(b, bx.box.min.z);
+		putf(b, bx.box.max.x); putf(b, bx.box.max.y); putf(b, bx.box.max.z);
+		b.push_back(bx.surface); b.push_back(bx.piece); b.push_back(0); b.push_back(0);
+	}
+	put32(b, numVerts);
+	for(int i = 0; i < numVerts; i++){
+		CVector v = cm->vertices[i].Uncompress();
+		putf(b, v.x); putf(b, v.y); putf(b, v.z);
+	}
+	put32(b, cm->numTriangles);
+	for(int i = 0; i < cm->numTriangles; i++){
+		CColTriangle &t = cm->triangles[i];
+		put32(b, t.a/6); put32(b, t.b/6); put32(b, t.c/6);
+		b.push_back(t.surface); b.push_back(0); b.push_back(0); b.push_back(0);
+	}
+	char nm[22];
+	memset(nm, 0, sizeof(nm));
+	strncpy(nm, name, 21);
+	fwrite("COLL", 1, 4, f);
+	uint32 size = 22 + 2 + (uint32)b.size();
+	fwrite(&size, 4, 1, f);
+	fwrite(nm, 1, 22, f);
+	uint16 id = 0;
+	fwrite(&id, 2, 1, f);
+	fwrite(b.data(), 1, b.size(), f);
+}
+
+/* Converts every collision area to <area>.col (COL1) in the cwd and records
+ * which models have collision.  Returns the number of models. */
+static int
+convertCollision(const char *imgPath, std::vector<int> *modelsWithCol)
+{
+	CStreaming *st = gamedata->streaming_Inst;
+	FILE *img = fopen(imgPath, "rb");
+	if(img == nil)
+		return -fail("can't open", imgPath);
+	int models = 0;
+	for(int id = st->GetColOffset(); id < st->GetIfpOffset(); id++){
+		CStreamingInfo *si = &st->ms_aInfoForModel[id];
+		if(si->cdSize <= 0) continue;
+		const int size = si->cdSize * 2048;
+		uint8 *chunk = (uint8*)malloc(size);
+		fseek(img, (long)si->cdPosn * 2048, SEEK_SET);
+		if(fread(chunk, 1, size, img) != (size_t)size){ free(chunk); continue; }
+		sChunkHeader *header = (sChunkHeader*)chunk;
+		if(header->ident != COL2_IDENT){ free(chunk); continue; }
+		cRelocatableChunk(header->ident, header->shrink).Fixup(chunk);
+		int slot = id - st->GetColOffset();
+		char area[64], path[96];
+		safeName(area, slot < gamedata->colPool->size ? gamedata->colPool->items[slot].name : nil, "colarea", slot);
+		sprintf(path, "%s.col", area);
+		FILE *out = fopen(path, "wb");
+		if(out == nil){ free(chunk); continue; }
+		for(ColChkEntry *e = (ColChkEntry*)(chunk + sizeof(sChunkHeader)); e->id >= 0; e++){
+			char name[32];
+			colModelName(name, e->id);
+			writeCol1(out, name, e->colmodel);
+			if(modelsWithCol) modelsWithCol->push_back(e->id);
+			models++;
+		}
+		fclose(out);
+		// chunk stays allocated: model collision pointers refer into it
+	}
+	fclose(img);
+	return models;
 }
 
 static int
@@ -206,6 +325,64 @@ main(int argc, char *argv[])
 		writeWaterpro();
 	else if(strcmp(what, "markers") == 0)
 		extractMarkers();
+	else if(strcmp(what, "pools") == 0){
+		// slot index, pool, model id, model name, position (free slots skipped)
+		CPool_entity *pools[3] = { gamedata->buildingPool, gamedata->treadablePool, gamedata->dummyPool };
+		const char *names[3] = { "building", "treadable", "dummy" };
+		for(int p = 0; p < 3; p++)
+			for(int i = 0; i < pools[p]->size; i++){
+				if(pools[p]->flags[i] & 0x80) continue;
+				CEntity *e = &pools[p]->items[i];
+				CBaseModelInfo *mi = gamedata->modelInfoPtrs[e->modelIndex];
+				rw::Matrix m = *(rw::Matrix*)&e->placeable.matrix.matrix;
+				printf("%s %d %d %s %f %f %f\n", names[p], i, e->modelIndex, mi ? mi->name : "null",
+					m.pos.x, m.pos.y, m.pos.z);
+			}
+	}
+	else if(strcmp(what, "col") == 0 || strcmp(what, "colinst") == 0){
+		if(argc < 4)
+			return fail("usage: vcsdump game.dat col GTA3PS2.IMG | colinst GTA3PS2.IMG <first id>", nil);
+		std::vector<int> withCol;
+		int n = convertCollision(argv[3], &withCol);
+		if(n < 0) return 1;
+		if(strcmp(what, "col") == 0){
+			fprintf(stderr, "vcsdump: %d collision models\n", n);
+			return 0;
+		}
+		/* Collision-only layer: every building/treadable entity whose model has
+		 * collision, placed with its own matrix.  Draw distance 1 keeps them
+		 * invisible (the engine hides models under 2) while colliding. */
+		int base = argc > 4 ? atoi(argv[4]) : 20000;
+		std::vector<int> newId(gamedata->numModelInfos, -1);
+		int next = base;
+		printf("# VCS world collision (vcsdump colinst)\nobjs\n");
+		for(int id : withCol){
+			if(id >= gamedata->numModelInfos || newId[id] >= 0) continue;
+			newId[id] = next++;
+			char name[32];
+			colModelName(name, id);
+			printf("%d, %s, null, 1, 1, 0\n", newId[id], name);
+		}
+		printf("end\ninst\n");
+		CPool_entity *pools[2] = { gamedata->buildingPool, gamedata->treadablePool };
+		int placed = 0;
+		for(int p = 0; p < 2; p++)
+			for(int i = 0; i < pools[p]->size; i++){
+				if(pools[p]->flags[i] & 0x80) continue;
+				CEntity *e = &pools[p]->items[i];
+				if(e->modelIndex < 0 || e->modelIndex >= gamedata->numModelInfos || newId[e->modelIndex] < 0) continue;
+				rw::Matrix m = *(rw::Matrix*)&e->placeable.matrix.matrix;
+				rw::Quat q = conj(m.getRotation());
+				char name[32];
+				colModelName(name, e->modelIndex);
+				printf("%d, %s, 0, %f, %f, %f, 1, 1, 1, %g, %g, %g, %g\n", newId[e->modelIndex], name,
+					m.pos.x, m.pos.y, m.pos.z, q.x, q.y, q.z, q.w);
+				placed++;
+			}
+		printf("end\n");
+		fprintf(stderr, "vcsdump: %d collision models (ids %d..%d), %d placed entities\n", next - base, base, next - 1, placed);
+		return 0;
+	}
 	else if(strcmp(what, "img") == 0){
 		if(argc < 4)
 			return fail("usage: vcsdump game.dat img GTA3PS2.IMG [first id]", nil);

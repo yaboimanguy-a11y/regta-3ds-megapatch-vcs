@@ -863,6 +863,40 @@ void CTheScripts::Shutdown()
 	}
 }
 
+#ifdef REVCS_3DS_BUILD
+bool CTheScripts::bRevcsFreeRoam;
+
+/* reVCS bring-up: with no main.scm there are no scripts, so do what the
+ * opening script's CREATE_PLAYER and fade-in would: create the player at a
+ * Vice City spawn point, stream the scene and collision there, and fade in. */
+void CTheScripts::StartRevcsFreeRoam(void)
+{
+	CVector pos(250.0f, -1250.0f, 20.0f);	// Ocean Beach
+	if (!CStreaming::HasModelLoaded(MI_PLAYER)) {
+		CStreaming::RequestSpecialModel(MI_PLAYER, "player", STREAMFLAGS_DONT_REMOVE | STREAMFLAGS_DEPENDENCY);
+		CStreaming::LoadAllRequestedModels(false);
+	}
+	CStreaming::LoadScene(pos);
+	CColStore::LoadCollision(pos);
+	CStreaming::LoadSceneCollision(pos);
+	bool found = false;
+	float ground = CWorld::FindGroundZFor3DCoord(pos.x, pos.y, 200.0f, &found);
+	if (found)
+		pos.z = ground;
+	CPlayerPed::SetupPlayerPed(0);
+	CWorld::Players[0].m_pPed->CharCreatedBy = MISSION_CHAR;
+	CPlayerPed::DeactivatePlayerPed(0);
+	pos.z += CWorld::Players[0].m_pPed->GetDistanceFromCentreOfMassToBaseOfModel();
+	CWorld::Players[0].m_pPed->SetPosition(pos);
+	CPlayerPed::ReactivatePlayerPed(0);
+	TheCamera.Restore();
+	TheCamera.SetCameraDirectlyBehindForFollowPed_CamOnAString();
+	TheCamera.SetFadeColour(0, 0, 0);
+	TheCamera.Fade(1.0f, FADE_IN);
+	printf("reVCS free roam: player at %f %f %f (ground %s)\n", pos.x, pos.y, pos.z, found ? "found" : "not found");
+}
+#endif
+
 #ifdef USE_DEBUG_SCRIPT_LOADER
 int CTheScripts::ScriptToLoad = 0;
 
@@ -927,6 +961,19 @@ bool CTheScripts::Init(bool loaddata)
 	CFileMgr::SetDir("DATA");
 	int mainf = CFileMgr::OpenFile("main.scm", "rb");
 #endif
+#ifdef REVCS_3DS_BUILD
+	bRevcsFreeRoam = mainf <= 0;
+	if (bRevcsFreeRoam) {
+		// Free roam: no script space; CTheScripts::Process returns early.
+		CFileMgr::SetDir("");
+		MainScriptSize = 0;
+		NumberOfUsedObjects = 0;
+		NumberOfMissionScripts = 0;
+		NumberOfExclusiveMissionScripts = 0;
+		LargestMissionScriptSize = 0;
+		bAlreadyRunningAMissionScript = false;
+	} else {
+#endif
 	CFileMgr::Read(mainf, (char*)&MainScriptSize, sizeof(MainScriptSize));
 	int nLargestMissionSize = 0;
 	CFileMgr::Read(mainf, (char*)&nLargestMissionSize, sizeof(nLargestMissionSize));
@@ -947,6 +994,9 @@ bool CTheScripts::Init(bool loaddata)
 	NumberOfMissionScripts = 0;
 	LargestMissionScriptSize = 0;
 	ReadMultiScriptFileOffsetsFromScript();
+#ifdef REVCS_3DS_BUILD
+	}
+#endif
 	FailCurrentMission = 0;
 	DbgFlag = false;
 	//NumScriptDebugLines = 0;
@@ -1150,6 +1200,12 @@ void CTheScripts::Process()
 
 CRunningScript* CTheScripts::StartTestScript()
 {
+#ifdef REVCS_3DS_BUILD
+	if (bRevcsFreeRoam) {
+		StartRevcsFreeRoam();
+		return nil;
+	}
+#endif
 	return StartNewScript(0);
 }
 

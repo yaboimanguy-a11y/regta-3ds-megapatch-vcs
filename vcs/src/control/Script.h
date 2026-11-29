@@ -542,6 +542,11 @@ public:
 	static uint16 NumberOfExclusiveMissionScripts;
 
 	static bool bPlayerIsInTheStatium;
+#ifdef REVCS_3DS_BUILD
+	// No DATA/main.scm: run without scripts and spawn the player in C++.
+	static bool bRevcsFreeRoam;
+	static void StartRevcsFreeRoam(void);
+#endif
 	static uint8 RiotIntensity;
 	static bool bPlayerHasMetDebbieHarry;
 

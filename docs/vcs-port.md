@@ -145,7 +145,8 @@ python3 -I tools/vcs/pack_vcs.py --level $D/world/beach:vb \
    grid, touch-map bounds and VCS-sized pools, and it is registered in
    `build.sh`, `install-3dsx.sh`, `verify-layout.sh` and the CI matrix.
    `pack_vcs.py` numbers world buildings from 7941 (`--first-id`).
-6. **Boot to free roam**, the next milestone:
+6. **Boot to free roam**: the first hardware test build. See *Bootstrap*
+   below. Still to do from the original list:
    - `gta_vcs.dat` with the VCS IDEs (peds, cars, objects from `vcsdump ide`)
      next to the world;
    - the data files the engine needs at start-up: handling, weapons, peds,
@@ -154,3 +155,49 @@ python3 -I tools/vcs/pack_vcs.py --level $D/world/beach:vb \
    - collision;
    - replace the ped and vehicle index tables (`ModelIndices.h`);
    - a scripts-off start that spawns the player.
+
+## Bootstrap (first boot into the VCS map)
+
+The first test build pairs the VCS world with a converted LCS data folder
+(the user's `/3ds/relcs`), which stands in for the support data that is not
+converted from VCS yet.
+
+- **From VCS:**
+  - the world (5,388 buildings and their sector TXDs, plus a bounds-only COL
+    per building);
+  - the world collision: the 16 Leeds collision areas converted to COL1 by
+    `vcsdump col`, and a collision-only layer from `vcsdump colinst`. That
+    layer places 5,515 building/treadable entities of 3,707 models, numbered
+    from 13400, with draw distance 1, which the engine hides while keeping
+    their collision;
+  - the loading screens (`SPLASH/LOADSCn.XTX` converted by `vcsconv` to
+    `TXD/LOADSCn.TXD`).
+- **From LCS** (`pack_vcs.py --lcs`): `DEFAULT.IDE` and `generic.ide`, every
+  non-map model in its `gta3.img` (players, peds, vehicles, weapons, props),
+  the support files in `DATA` (handling, timecycle, particles, weapons, peds,
+  surface, water, paths, zones), `anim`, `TEXT`, `neo`, the font, HUD and
+  frontend TXDs, the generic models and collision, and the sound effects. The
+  3,639 LCS map entries are left out.
+- **`gta_vcs.dat`** keeps LCS's support lines and replaces its map IDE/IPL lines
+  with the VCS world and collision ones.
+- **Free roam.** With no `DATA/main.scm`, the reVCS build runs without scripts:
+  `CTheScripts::Init` leaves the script space empty and `StartTestScript`
+  calls `StartRevcsFreeRoam()`. That function creates the player at Ocean
+  Beach (250, -1250), streams the scene and collision there, sets the ground
+  height and fades in. The install check does not require `main.scm` for
+  reVCS.
+- **Pools** were raised to fit: 17,500 model infos, 10,500 simple models,
+  32 collision stores.
+
+```sh
+D=~/.cache/regta-vcs-converter/data
+python3 -I tools/vcs/pack_vcs.py --level $D/world/beach:vb \
+    --level $D/world/mainla:vm --level $D/world/mall:vl \
+    --col-dir $D/col --col-defs $D/vcscol.idepl --splash $D/splash \
+    --lcs ~/Downloads/relcs --out $D/revcs-boot
+```
+
+The result (about 870 MB, with a 566 MB `gta3.img`) is copied to
+`sdmc:/3ds/revcs/`. On first boot the engine builds `models/txd.img` from the
+archive's TXDs, which takes a while. You start as the LCS player model, among
+LCS peds and vehicles, in VCS's Vice City.

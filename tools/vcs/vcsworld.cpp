@@ -13,7 +13,8 @@
 // usage: vcsworld level.lvl level.img stats
 //        vcsworld level.lvl level.img convert <prefix> <first model id>
 //   writes <prefix>_NNNN.dff per building, <prefix>_sNNN.txd per world
-//   sector, <prefix>.ide / <prefix>.ipl and a <prefix>_top.pgm check image
+//   sector, <prefix>.ide / <prefix>.ipl, <prefix>_bounds.col (bounds-only
+//   COL1 per building) and a <prefix>_top.pgm check image
 //   into the current directory.
 #include "storiesconv.h"
 #include "leedsgta.h"
@@ -603,6 +604,37 @@ struct TopView
 	}
 };
 
+/* Bounds-only COL1 record for a visual building: the engine needs a
+ * collision model per building for its bounds (culling) and turns collision
+ * off when it has no primitives; the real collision is the separate VCS
+ * collision layer (vcsdump colinst). */
+void
+writeBoundsCol(FILE *f, const char *name, const Building &b)
+{
+	V3d mn = b.pos[0], mx = b.pos[0];
+	for(const V3d &p : b.pos){
+		mn.x = fminf(mn.x, p.x); mn.y = fminf(mn.y, p.y); mn.z = fminf(mn.z, p.z);
+		mx.x = fmaxf(mx.x, p.x); mx.y = fmaxf(mx.y, p.y); mx.z = fmaxf(mx.z, p.z);
+	}
+	V3d c = scale(add(mn, mx), 0.5f);
+	float r = 0.0f;
+	for(const V3d &p : b.pos)
+		r = fmaxf(r, length(sub(p, c)));
+	float body[10] = { r, c.x, c.y, c.z, mn.x, mn.y, mn.z, mx.x, mx.y, mx.z };
+	uint32 counts[5] = { 0, 0, 0, 0, 0 };	// spheres, lines, boxes, vertices, faces
+	char nm[22];
+	memset(nm, 0, sizeof(nm));
+	strncpy(nm, name, 21);
+	uint32 size = 22 + 2 + sizeof(body) + sizeof(counts);
+	uint16 id = 0;
+	fwrite("COLL", 1, 4, f);
+	fwrite(&size, 4, 1, f);
+	fwrite(nm, 1, 22, f);
+	fwrite(&id, 2, 1, f);
+	fwrite(body, 4, 10, f);
+	fwrite(counts, 4, 5, f);
+}
+
 bool
 exportPass(int p)
 {
@@ -649,6 +681,10 @@ convert(Level &lev, const char *prefix, int firstModelId)
 	FILE *ipl = fopen(path, "w");
 	if(ide == nil || ipl == nil)
 		return fail("can't write ide/ipl for", prefix);
+	sprintf(path, "%s_bounds.col", prefix);
+	FILE *boundsCol = fopen(path, "wb");
+	if(boundsCol == nil)
+		return fail("can't write", path);
 	fprintf(ide, "# %s: converted VCS world buildings (vcsworld)\nobjs\n", prefix);
 	fprintf(ipl, "# %s: converted VCS world buildings (vcsworld)\ninst\n", prefix);
 
@@ -664,6 +700,7 @@ convert(Level &lev, const char *prefix, int firstModelId)
 		sprintf(name, "%s_%04d", prefix, b.id);
 		sprintf(txd, "%s_s%03d", prefix, b.sector);
 		if(!writeDff(b, prefix, name)) continue;
+		writeBoundsCol(boundsCol, name, b);
 		written++;
 		tris += (long)b.tris.size();
 		for(int t : b.texIds){
@@ -691,6 +728,7 @@ convert(Level &lev, const char *prefix, int firstModelId)
 	fprintf(ipl, "end\n");
 	fclose(ide);
 	fclose(ipl);
+	fclose(boundsCol);
 
 	// One TXD per world sector with the textures of the buildings exported there.
 	int txds = 0, texOk = 0, texBad = 0;

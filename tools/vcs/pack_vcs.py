@@ -1,30 +1,36 @@
 #!/usr/bin/env python3
-"""Pack converted Vice City Stories data into the layout the reVCS port reads.
+"""Assemble the reVCS SD folder (sdmc:/3ds/revcs) from converted VCS data.
 
-Inputs are the outputs of the VCS converters (never committed):
-  * world levels from vcsworld.wasm `convert` (<prefix>_NNNN.dff,
-    <prefix>_sNNN.txd, <prefix>.ide, <prefix>.ipl), given in priority order
-    as DIR:PREFIX;
-  * shared models from vcsdump.wasm `img` (GTA3PS2.IMG -> *.dff / *.txd).
+Inputs (all produced locally, never committed):
+  --level DIR:PREFIX   world level from vcsworld.wasm `convert`
+                       (<prefix>_NNNN.dff, <prefix>_sNNN.txd, <prefix>.ide/.ipl,
+                       <prefix>_bounds.col), repeatable, in priority order
+  --col-dir DIR        VCS collision areas (*.col) from vcsdump.wasm `col`
+  --col-defs FILE      collision-only IDE+IPL from vcsdump.wasm `colinst`
+  --models DIR         optional: VCS shared models (vcsdump.wasm `img`)
+  --splash DIR         VCS loading screens, SPLASH/LOADSCn.XTX converted with
+                       vcsconv.wasm to LOADSCn.TXD (copied to TXD/)
+  --lcs DIR            optional bootstrap: a converted LCS data folder
+                       (/3ds/relcs).  Its engine-support files (DATA, anim,
+                       TEXT, neo, fonts/frontend TXDs, generic models, sound
+                       effects) and its non-map models stand in for the VCS
+                       ones that are not converted yet; its map is left out.
 
 BEACH and MAINLA both carry the buildings along their common strip.  A
 building is dropped when an earlier level already has one at the same
 position whose DFF is byte-identical apart from its texture names (which
-carry the level prefix and per-level resource ids).
+carry the level prefix and per-level resource ids).  World buildings are
+renumbered from --first-id.
 
-Output (under --out):
-  models/gta3.img, models/gta3.dir   IMG v1 (2048-byte sectors, 32-byte dir
-                                     entries, names <= 20 chars + extension)
-  DATA/MAPS/VCS/vcsworld.ide/.ipl    combined world definitions/placements
-  DATA/gta_vcs.dat                   level file listing the above (stub)
-  pack_report.txt                    what was kept, dropped and skipped
-
-Standard library only.  Run with `python3 -I`.
+Output (--out): models/gta3.img + .dir (IMG v1), DATA/MAPS/VCS/*.ide/.ipl,
+DATA/gta_vcs.dat and, with --lcs, the copied support files; plus
+pack_report.txt.  Standard library only; run with `python3 -I`.
 """
 import argparse
 import hashlib
 import os
 import re
+import shutil
 import struct
 import sys
 
@@ -33,155 +39,272 @@ MAX_BASENAME = 20
 
 
 def read_lines(path):
-    with open(path, encoding="ascii", errors="replace") as f:
-        return [l.rstrip("\n") for l in f]
+    with open(path, encoding="latin-1") as f:
+        return [l.rstrip("\r\n") for l in f]
 
 
-def parse_section(lines, section):
-    """Rows of an IDE/IPL section as lists of stripped fields."""
-    rows, inside = [], False
+def ide_sections(lines):
+    """{section: [fields...]} for an IDE/IPL file (comments stripped)."""
+    out, sec = {}, None
     for line in lines:
-        s = line.strip()
-        if not s or s.startswith("#"):
+        s = line.split("#", 1)[0].strip()
+        if not s:
             continue
-        if not inside:
-            inside = s == section
+        if "," not in s:
+            sec = None if s.lower() == "end" else s.lower()
             continue
-        if s == "end":
-            break
-        rows.append([x.strip() for x in s.split(",")])
-    return rows
+        if sec:
+            out.setdefault(sec, []).append([x.strip() for x in s.split(",")])
+    return out
 
 
 def content_key(path, prefix):
     data = open(path, "rb").read()
-    # Texture names embed the level prefix and that level's resource id
-    # (vb_t1234), and each level numbers its resources separately, so mask
-    # the whole name: two copies match when their geometry, UVs, colours and
-    # material layout are identical.
     data = re.sub(re.escape(prefix.encode()) + rb"_t[0-9A-F]{4}", b"##_t####", data)
     return hashlib.sha1(data).hexdigest()
 
 
-def load_level(directory, prefix):
-    ide = {r[1]: r for r in parse_section(read_lines(os.path.join(directory, prefix + ".ide")), "objs")}
-    ipl = parse_section(read_lines(os.path.join(directory, prefix + ".ipl")), "inst")
-    return ide, ipl
+def read_img(dir_path):
+    """[(name, offset_sectors, size_sectors)] of an IMG v1 directory."""
+    raw = open(dir_path, "rb").read()
+    out = []
+    for i in range(0, len(raw) - 31, 32):
+        off, size, name = struct.unpack("<II24s", raw[i:i + 32])
+        out.append((name.split(b"\0")[0].decode("latin-1"), off, size))
+    return out
+
+
+def copy_file(src, dst):
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    shutil.copyfile(src, dst)
+
+
+def junk(name):
+    return name.startswith("._") or name == ".DS_Store" or name.endswith(".menu3ds-v1")
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--level", action="append", required=True, metavar="DIR:PREFIX",
-                    help="converted world level, in priority order (repeatable)")
-    ap.add_argument("--models", required=True, help="directory with converted GTA3PS2.IMG files")
-    ap.add_argument("--out", required=True, help="output directory")
-    ap.add_argument("--first-id", type=int, default=7941,
-                    help="first model id for world buildings (after VCS's own 0..7940)")
+    ap.add_argument("--level", action="append", required=True, metavar="DIR:PREFIX")
+    ap.add_argument("--col-dir")
+    ap.add_argument("--col-defs")
+    ap.add_argument("--models")
+    ap.add_argument("--lcs")
+    ap.add_argument("--splash", help="VCS loading screens converted to LOADSC*.TXD (copied to TXD/)")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--first-id", type=int, default=7941)
     args = ap.parse_args()
 
     report = []
-    kept_ide, kept_ipl, files = [], [], []	# files: (archive name, source path)
-    seen_pos = {}	# rounded position -> list of content keys
-    used_txds = set()
-    dropped = 0
-    clashes = []
+    img_files = []		# (archive name, source path) or (archive name, (img path, off, size))
+    taken = set()
 
+    def add_img(name, src):
+        if name.lower() in taken:
+            report.append(f"skipped {name} (name clash)")
+            return
+        if len(os.path.splitext(name)[0]) > MAX_BASENAME:
+            sys.exit(f"name too long for IMG v1: {name}")
+        taken.add(name.lower())
+        img_files.append((name, src))
+
+    # ---- VCS world, deduplicated across levels ----
+    kept_ide, kept_ipl, used_txds, seen_pos = [], [], set(), {}
+    dropped, clashes = 0, []
     for spec in args.level:
         directory, prefix = spec.rsplit(":", 1)
-        ide, ipl = load_level(directory, prefix)
-        level_kept = level_dropped = 0
+        ide = {r[1]: r for r in ide_sections(read_lines(os.path.join(directory, prefix + ".ide")))["objs"]}
+        ipl = ide_sections(read_lines(os.path.join(directory, prefix + ".ipl")))["inst"]
+        kept = level_dropped = 0
         for row in ipl:
             name = row[1]
             pos = tuple(round(float(v), 2) for v in row[3:6])
-            dff = os.path.join(directory, name + ".dff")
-            key = content_key(dff, prefix)
+            key = content_key(os.path.join(directory, name + ".dff"), prefix)
             if key in seen_pos.get(pos, []):
                 level_dropped += 1
                 continue
             if pos in seen_pos:
                 clashes.append(f"{name} at {pos} differs from an earlier copy (kept both)")
             seen_pos.setdefault(pos, []).append(key)
-            obj = ide[name]
-            kept_ide.append(obj)
+            kept_ide.append(ide[name])
             kept_ipl.append(row)
-            files.append((name + ".dff", dff))
-            used_txds.add((obj[2], directory))
-            level_kept += 1
+            add_img(name + ".dff", os.path.join(directory, name + ".dff"))
+            used_txds.add((ide[name][2], directory))
+            kept += 1
+        bounds = os.path.join(directory, prefix + "_bounds.col")
+        if os.path.exists(bounds):
+            add_img(prefix + "_bounds.col", bounds)
         dropped += level_dropped
-        report.append(f"level {prefix}: kept {level_kept}, dropped {level_dropped} duplicates")
-
+        report.append(f"level {prefix}: kept {kept}, dropped {level_dropped} duplicates")
     for txd, directory in sorted(used_txds):
-        files.append((txd + ".txd", os.path.join(directory, txd + ".txd")))
+        add_img(txd + ".txd", os.path.join(directory, txd + ".txd"))
+    report.append(f"dropped {dropped} duplicate buildings; same position but different content: {len(clashes)}")
 
-    # shared models; world names take priority on a (case-insensitive) clash
-    taken = {n.lower() for n, _ in files}
-    skipped = []
-    for entry in sorted(os.listdir(args.models)):
-        base, ext = os.path.splitext(entry)
-        if ext.lower() not in (".dff", ".txd"):
-            continue
-        if entry.lower() in taken:
-            skipped.append(f"{entry} (name clash)")
-            continue
-        taken.add(entry.lower())
-        files.append((entry, os.path.join(args.models, entry)))
+    # ---- VCS collision layer ----
+    col_ide, col_ipl = [], []
+    if args.col_dir:
+        for f in sorted(os.listdir(args.col_dir)):
+            if f.lower().endswith(".col") and not junk(f):
+                add_img(f, os.path.join(args.col_dir, f))
+    if args.col_defs:
+        secs = ide_sections(read_lines(args.col_defs))
+        col_ide, col_ipl = secs.get("objs", []), secs.get("inst", [])
+        report.append(f"collision layer: {len(col_ide)} models, {len(col_ipl)} placements")
 
-    too_long = [n for n, _ in files if len(os.path.splitext(n)[0]) > MAX_BASENAME]
-    if too_long:
-        sys.exit("names too long for IMG v1: " + ", ".join(too_long[:10]))
+    # ---- optional VCS shared models ----
+    if args.models:
+        for f in sorted(os.listdir(args.models)):
+            if os.path.splitext(f)[1].lower() in (".dff", ".txd") and not junk(f):
+                add_img(f, os.path.join(args.models, f))
 
+    # ---- optional LCS bootstrap ----
+    lcs_dat = []
+    if args.lcs:
+        maps = os.path.join(args.lcs, "DATA", "Maps")
+        keep_ides = {"generic.ide"}
+        map_models, map_txds, keep_txds = set(), set(), set()
+        for f in os.listdir(maps):
+            if not f.lower().endswith(".ide") or junk(f):
+                continue
+            secs = ide_sections(read_lines(os.path.join(maps, f)))
+            for sec in ("objs", "tobj"):
+                for r in secs.get(sec, []):
+                    if len(r) > 2:
+                        if f.lower() in keep_ides:
+                            keep_txds.add(r[2].lower())
+                        else:
+                            map_txds.add(r[2].lower())
+                            map_models.add(r[1].lower())
+        for sec in ide_sections(read_lines(os.path.join(args.lcs, "DATA", "DEFAULT.IDE"))).values():
+            for r in sec:
+                if len(r) > 2:
+                    keep_txds.add(r[2].lower())
+        map_txds -= keep_txds
+        lcs_img = os.path.join(args.lcs, "models", "gta3.img")
+        skipped_map = 0
+        for name, off, size in read_img(os.path.join(args.lcs, "models", "gta3.dir")):
+            base, ext = os.path.splitext(name.lower())
+            if (ext == ".dff" and base in map_models) or (ext == ".txd" and base in map_txds) or ext == ".col":
+                skipped_map += 1
+                continue
+            add_img(name, (lcs_img, off, size))
+        report.append(f"LCS bootstrap: {skipped_map} LCS map entries left out")
+
+        def copy_tree(rel):
+            src = os.path.join(args.lcs, rel)
+            if not os.path.isdir(src):
+                return
+            for root, _dirs, files in os.walk(src):
+                for f in files:
+                    if not junk(f):
+                        s = os.path.join(root, f)
+                        copy_file(s, os.path.join(args.out, os.path.relpath(s, args.lcs)))
+        for f in os.listdir(os.path.join(args.lcs, "DATA")):
+            p = os.path.join(args.lcs, "DATA", f)
+            if os.path.isfile(p) and not junk(f) and f.lower() not in ("gta_lcs.dat", "main.scm", "caps.dat"):
+                copy_file(p, os.path.join(args.out, "DATA", f))
+        copy_tree(os.path.join("DATA", "PATHS"))
+        copy_file(os.path.join(maps, "generic.ide"), os.path.join(args.out, "DATA", "MAPS", "generic.ide"))
+        for rel in ("anim", "TEXT", "neo", os.path.join("models", "generic"), os.path.join("models", "coll")):
+            copy_tree(rel)
+        for f in os.listdir(os.path.join(args.lcs, "models")):
+            if f.lower().endswith(".txd") and not junk(f):
+                copy_file(os.path.join(args.lcs, "models", f), os.path.join(args.out, "models", f))
+        audio = os.path.join(args.lcs, "AUDIO")
+        for f in os.listdir(audio) if os.path.isdir(audio) else []:
+            if f.lower() in ("sfx.raw", "sfx.sdt"):
+                copy_file(os.path.join(audio, f), os.path.join(args.out, "AUDIO", f))
+        lcs_dat = read_lines(os.path.join(args.lcs, "DATA", "gta_lcs.DAT"))
+
+    if args.splash:
+        for f in sorted(os.listdir(args.splash)):
+            if f.upper().startswith("LOADSC") and f.upper().endswith(".TXD") and not junk(f):
+                copy_file(os.path.join(args.splash, f), os.path.join(args.out, "TXD", f.upper()))
+
+    # ---- write archive ----
     models_out = os.path.join(args.out, "models")
     maps_out = os.path.join(args.out, "DATA", "MAPS", "VCS")
     os.makedirs(models_out, exist_ok=True)
     os.makedirs(maps_out, exist_ok=True)
-
-    img_path = os.path.join(models_out, "gta3.img")
-    dir_entries = []
-    offset = 0
-    with open(img_path, "wb") as img:
-        for name, src in files:
-            data = open(src, "rb").read()
+    entries, offset = [], 0
+    with open(os.path.join(models_out, "gta3.img"), "wb") as img:
+        for name, src in img_files:
+            if isinstance(src, tuple):
+                with open(src[0], "rb") as f:
+                    f.seek(src[1] * SECTOR)
+                    data = f.read(src[2] * SECTOR)
+            else:
+                data = open(src, "rb").read()
             sectors = (len(data) + SECTOR - 1) // SECTOR
             img.write(data)
             img.write(b"\0" * (sectors * SECTOR - len(data)))
-            dir_entries.append(struct.pack("<II24s", offset, sectors, name.encode("ascii")))
+            entries.append(struct.pack("<II24s", offset, sectors, name.encode("latin-1")))
             offset += sectors
     with open(os.path.join(models_out, "gta3.dir"), "wb") as d:
-        d.write(b"".join(dir_entries))
+        d.write(b"".join(entries))
 
-    # Renumber the kept buildings compactly from --first-id so the model table
-    # stays small (the converter numbers each level from its own base).
+    # ---- world and collision definitions ----
     new_id = {}
     for r in sorted(kept_ide, key=lambda r: int(r[0])):
         new_id[r[0]] = str(args.first_id + len(new_id))
-    with open(os.path.join(maps_out, "vcsworld.ide"), "w") as f:
-        f.write("# Vice City Stories world buildings (vcsworld, pack_vcs.py)\nobjs\n")
-        for r in sorted(kept_ide, key=lambda r: int(r[0])):
-            f.write(", ".join([new_id[r[0]]] + r[1:]) + "\n")
-        f.write("end\n")
-    with open(os.path.join(maps_out, "vcsworld.ipl"), "w") as f:
-        f.write("# Vice City Stories world placements (vcsworld, pack_vcs.py)\ninst\n")
-        for r in kept_ipl:
-            f.write(", ".join([new_id[r[0]]] + r[1:]) + "\n")
-        f.write("end\n")
-    report.append(f"world model ids {args.first_id}..{args.first_id + len(new_id) - 1}")
-    with open(os.path.join(args.out, "DATA", "gta_vcs.dat"), "w") as f:
-        f.write("# reVCS level file (stub: world buildings only)\n")
-        f.write("IDE DATA\\MAPS\\VCS\\VCSWORLD.IDE\n")
-        f.write("IPL DATA\\MAPS\\VCS\\VCSWORLD.IPL\n")
 
-    n_dff = sum(1 for n, _ in files if n.lower().endswith(".dff"))
-    n_txd = len(files) - n_dff
-    report.append(f"dropped {dropped} duplicate buildings in total")
-    report.append(f"world: {len(kept_ipl)} buildings, {len(used_txds)} sector TXDs")
-    report.append(f"archive: {len(files)} files ({n_dff} dff, {n_txd} txd), {offset} sectors "
-                  f"({offset * SECTOR / 1048576:.1f} MB)")
-    report.append(f"same position but different content: {len(clashes)}")
+    def write_defs(path, header, objs, inst):
+        with open(path, "w") as f:
+            f.write(f"# {header}\n")
+            if objs is not None:
+                f.write("objs\n" + "".join(", ".join(r) + "\n" for r in objs) + "end\n")
+            if inst is not None:
+                f.write("inst\n" + "".join(", ".join(r) + "\n" for r in inst) + "end\n")
+    write_defs(os.path.join(maps_out, "vcsworld.ide"), "Vice City Stories world buildings (pack_vcs.py)",
+               [[new_id[r[0]]] + r[1:] for r in sorted(kept_ide, key=lambda r: int(r[0]))], None)
+    write_defs(os.path.join(maps_out, "vcsworld.ipl"), "Vice City Stories world placements (pack_vcs.py)",
+               None, [[new_id[r[0]]] + r[1:] for r in kept_ipl])
+    if col_ide:
+        last_world = args.first_id + len(new_id) - 1
+        if int(col_ide[0][0]) <= last_world:
+            sys.exit(f"collision ids start at {col_ide[0][0]}, inside the world range ..{last_world}")
+        write_defs(os.path.join(maps_out, "vcscol.ide"), "VCS world collision (vcsdump colinst)", col_ide, None)
+        write_defs(os.path.join(maps_out, "vcscol.ipl"), "VCS world collision placements", None, col_ipl)
+
+    # ---- level file: LCS support lines (with --lcs), VCS world instead of the LCS map ----
+    vcs_ides = ["IDE DATA/MAPS/VCS/vcsworld.ide"] + (["IDE DATA/MAPS/VCS/vcscol.ide"] if col_ide else [])
+    vcs_ipls = ["IPL DATA/MAPS/VCS/vcsworld.ipl"] + (["IPL DATA/MAPS/VCS/vcscol.ipl"] if col_ide else [])
+    out_lines = ["# reVCS level file (pack_vcs.py)"]
+    ides_done = False
+    for line in lcs_dat:
+        s = line.split("#", 1)[0].strip()
+        if not s:
+            continue
+        word = s.split(None, 1)[0].upper()
+        low = s.lower()
+        if word == "IDE":
+            if low.endswith("default.ide"):
+                out_lines.append(s)
+            elif low.endswith("maps/generic.ide"):
+                out_lines.append("IDE DATA/MAPS/generic.ide")
+            continue
+        if not ides_done and word != "IDE":
+            out_lines += vcs_ides
+            ides_done = True
+        if word == "IPL":
+            if low.endswith("gta3.zon"):
+                out_lines.append(s)
+            continue
+        out_lines.append(s)
+    if not ides_done:
+        out_lines += vcs_ides
+    out_lines += vcs_ipls
+    with open(os.path.join(args.out, "DATA", "gta_vcs.dat"), "w") as f:
+        f.write("\n".join(out_lines) + "\n")
+
+    n = {e: sum(1 for nm, _ in img_files if nm.lower().endswith(e)) for e in (".dff", ".txd", ".col", ".ifp")}
+    report.append(f"world: {len(kept_ipl)} buildings, ids {args.first_id}..{args.first_id + len(new_id) - 1}")
+    report.append(f"archive: {len(img_files)} files ({n['.dff']} dff, {n['.txd']} txd, {n['.col']} col, "
+                  f"{n['.ifp']} ifp), {offset * SECTOR / 1048576:.1f} MB")
     report += clashes
-    report += [f"skipped {s}" for s in skipped]
     with open(os.path.join(args.out, "pack_report.txt"), "w") as f:
         f.write("\n".join(report) + "\n")
-    print("\n".join(report[:7]))
+    print("\n".join(r for r in report if not r.endswith("(kept both)")))
 
 
 if __name__ == "__main__":
