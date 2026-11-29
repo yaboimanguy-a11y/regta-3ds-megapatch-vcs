@@ -9,8 +9,9 @@
 # (brew install llvm lld wasi-libc wasi-runtimes), git, node.
 # Output: $OUT/vcsconv.wasm (per-file MDL->DFF / TEX->TXD / level split),
 #         $OUT/vcsdump.wasm (tools/vcs/vcsdump.cpp: IDE/IPL/... dumps and
-#         GTA3PS2.IMG conversion) and $OUT/vcsworld.wasm
-#         (tools/vcs/vcsworld.cpp: world sectors -> DFF/TXD/IDE/IPL).
+#         GTA3PS2.IMG conversion), $OUT/vcsworld.wasm
+#         (tools/vcs/vcsworld.cpp: world sectors -> DFF/TXD/IDE/IPL) and
+#         $OUT/vcstex (native host tool: prebuilds the 3DS txd.img).
 set -eu
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -58,4 +59,8 @@ echo "building vcsworld.wasm"
 # shellcheck disable=SC2086
 "$CXX" $FLAGS @srcs-lib.txt storiesconv_nomain.o "$root/tools/vcs/vcsworld.cpp" $LDFLAGS -o "$OUT/vcsworld.wasm"
 cp "$root/tools/vcs/runwasi.mjs" "$OUT/"
-echo "ok: $OUT/vcsconv.wasm $OUT/vcsdump.wasm $OUT/vcsworld.wasm"
+# vcstex is a plain host program (64-bit is fine; no librwgta involved)
+echo "building vcstex"
+"${HOST_CXX:-c++}" -O2 -std=c++17 -pthread "$root/tools/vcs/vcstex.cpp" \
+    "$root/common/librw/src/3ds/tex/rg_etc1.cpp" -o "$OUT/vcstex"
+echo "ok: $OUT/vcsconv.wasm $OUT/vcsdump.wasm $OUT/vcsworld.wasm $OUT/vcstex"

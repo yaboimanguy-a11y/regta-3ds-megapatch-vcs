@@ -15,6 +15,12 @@ Inputs (all produced locally, never committed):
                        TEXT, neo, fonts/frontend TXDs, generic models, sound
                        effects) and its non-map models stand in for the VCS
                        ones that are not converted yet; its map is left out.
+                       When the folder has the console-built models/txd.img,
+                       the LCS textures are taken from it (already in 3DS
+                       format) instead of from its gta3.img.
+  --vcstex PATH        optional: run the vcstex host tool on the result, so
+                       the SD folder ships a ready txd.img (ETC1) and its
+                       gta3.img carries no PC-format textures.
 
 BEACH and MAINLA both carry the buildings along their common strip.  A
 building is dropped when an earlier level already has one at the same
@@ -32,6 +38,7 @@ import os
 import re
 import shutil
 import struct
+import subprocess
 import sys
 
 SECTOR = 2048
@@ -93,6 +100,8 @@ def main():
     ap.add_argument("--splash", help="VCS loading screens converted to LOADSC*.TXD (copied to TXD/)")
     ap.add_argument("--out", required=True)
     ap.add_argument("--first-id", type=int, default=7941)
+    ap.add_argument("--vcstex")
+    ap.add_argument("--etc-quality", default="medium", choices=("low", "medium", "high"))
     args = ap.parse_args()
 
     report = []
@@ -181,14 +190,26 @@ def main():
                     keep_txds.add(r[2].lower())
         map_txds -= keep_txds
         lcs_img = os.path.join(args.lcs, "models", "gta3.img")
-        skipped_map = 0
+        # Prefer the console-built txd.img: its TXDs are already PLATFORM_3DS.
+        lcs_txd_img = os.path.join(args.lcs, "models", "txd.img")
+        lcs_txd_dir = os.path.join(args.lcs, "models", "txd.dir")
+        native = {}
+        if os.path.exists(lcs_txd_img) and os.path.exists(lcs_txd_dir):
+            for name, off, size in read_img(lcs_txd_dir):
+                native[name.lower()] = (name, (lcs_txd_img, off, size))
+        skipped_map = from_native = 0
         for name, off, size in read_img(os.path.join(args.lcs, "models", "gta3.dir")):
             base, ext = os.path.splitext(name.lower())
             if (ext == ".dff" and base in map_models) or (ext == ".txd" and base in map_txds) or ext == ".col":
                 skipped_map += 1
                 continue
+            if ext == ".txd" and name.lower() in native:
+                add_img(*native[name.lower()])
+                from_native += 1
+                continue
             add_img(name, (lcs_img, off, size))
-        report.append(f"LCS bootstrap: {skipped_map} LCS map entries left out")
+        report.append(f"LCS bootstrap: {skipped_map} LCS map entries left out, "
+                      f"{from_native} LCS TXDs taken from its txd.img")
 
         def copy_tree(rel):
             src = os.path.join(args.lcs, rel)
@@ -226,6 +247,17 @@ def main():
     maps_out = os.path.join(args.out, "DATA", "MAPS", "VCS")
     os.makedirs(models_out, exist_ok=True)
     os.makedirs(maps_out, exist_ok=True)
+    # Check archive sources before writing anything (an interrupted FTP copy of
+    # the LCS gta3.img leaves its directory pointing past the end of the file).
+    short = {}
+    for name, src in img_files:
+        if isinstance(src, tuple) and (src[1] + src[2]) * SECTOR > os.path.getsize(src[0]):
+            short.setdefault(src[0], []).append(name)
+    for path, names in short.items():
+        print(f"{path} is incomplete ({os.path.getsize(path) / 1e6:.1f} MB): {len(names)} entries "
+              f"such as {', '.join(names[:3])} lie past its end. Copy it again.", file=sys.stderr)
+    if short:
+        sys.exit(1)
     entries, offset = [], 0
     with open(os.path.join(models_out, "gta3.img"), "wb") as img:
         for name, src in img_files:
@@ -233,6 +265,9 @@ def main():
                 with open(src[0], "rb") as f:
                     f.seek(src[1] * SECTOR)
                     data = f.read(src[2] * SECTOR)
+                if len(data) != src[2] * SECTOR or not data:
+                    sys.exit(f"{src[0]} is incomplete: {name} needs sectors {src[1]}..{src[1] + src[2]}, "
+                             f"but the file has {os.path.getsize(src[0]) // SECTOR}. Copy it again.")
             else:
                 data = open(src, "rb").read()
             sectors = (len(data) + SECTOR - 1) // SECTOR
@@ -301,6 +336,13 @@ def main():
     report.append(f"world: {len(kept_ipl)} buildings, ids {args.first_id}..{args.first_id + len(new_id) - 1}")
     report.append(f"archive: {len(img_files)} files ({n['.dff']} dff, {n['.txd']} txd, {n['.col']} col, "
                   f"{n['.ifp']} ifp), {offset * SECTOR / 1048576:.1f} MB")
+    if args.vcstex:
+        r = subprocess.run([args.vcstex, models_out, "--quality", args.etc_quality],
+                           capture_output=True, text=True)
+        if r.returncode:
+            sys.stderr.write(r.stderr)
+            sys.exit("vcstex failed")
+        report += [l for l in r.stderr.splitlines() if not l.startswith("  ")]
     report += clashes
     with open(os.path.join(args.out, "pack_report.txt"), "w") as f:
         f.write("\n".join(report) + "\n")

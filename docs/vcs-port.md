@@ -97,8 +97,9 @@ stadium.
   lights (night geometry, mostly in chunks not yet parsed).
 - **Some packets fail to decode:** 17 parts in BEACH and 28 in MAINLA have
   VIF layouts the decoder does not accept.
-- **Size:** textures are duplicated per sector TXD and need pooling or
-  compression for the 3DS.
+- **Size:** textures are repeated across sector TXDs (each sector carries
+  its own copy). `vcstex` compresses them to ETC1 (see *Textures*), but
+  sharing them across sectors still needs engine support.
 - **Colour scale:** PS2 vertex colour and texture scale (0x80 = 1.0) still
   needs checking in game.
 - **Not handled yet:** interiors and building swaps.
@@ -131,10 +132,44 @@ python3 -I tools/vcs/pack_vcs.py --level $D/world/beach:vb \
   `DATA/gta_vcs.dat` is a stub that lists only the world. Ped, vehicle and
   object definitions, handling and the rest come with the game-tree fork.
 
+## Textures (`tools/vcs/vcstex.cpp`)
+
+The 3DS build stores every texture as ETC1 (ETC1A4 when it has alpha).
+Without help, the first boot converts each TXD in `gta3.img` on the console
+(`CreateTxdImageForVideoCard`, at the lowest ETC1 quality) and writes
+`models/txd.img`. `vcstex` does that on the Mac instead:
+
+```sh
+vcstex <out>/models [--quality low|medium|high] [--keep-txds] [--jobs N]
+```
+
+- It writes `models/txd.img` + `txd.dir` in librw's `PLATFORM_3DS` texture
+  layout, mirroring `texCompress` and `etc1_common` in
+  `common/librw/src/3ds/3dsraster.cpp` and `tex/compress.cpp` (8x8 tiles,
+  bottom row first, alpha block ahead of the colour block). It also writes
+  `DATA/CAPS.DAT` (version 0, platform 13), so the game mounts `txd.img`
+  instead of rebuilding it.
+- TXDs that are already `PLATFORM_3DS`, such as the LCS ones taken from a
+  console-built `txd.img`, are copied unchanged.
+- Unless you pass `--keep-txds`, `gta3.img` is rewritten without the
+  converted TXDs. The game reads `txd.img` first, so they would never be used.
+  `generic.txd` stays, as the console conversion skips it.
+- `pack_vcs.py --vcstex PATH [--etc-quality ...]` runs it as the last
+  packing step.
+
+**Results (VCS world and shared models):**
+- 1,380 TXDs (15,703 textures) go from 530 MB to a 78.8 MB `txd.img`, at
+  medium quality (colour PSNR 36.4 dB), in about 40 s on 10 cores. High
+  quality is about 25x slower.
+- `gta3.img` drops to 151 MB (models and collision only), and the VCS part of
+  the SD folder to 233 MB.
+- Textures decoded back from `txd.img` match the source by eye, including
+  alpha cut-outs.
+
 ## Next steps (Phase 1: free roam in the VCS map)
 1. **World converter**: Phase 1 is done, and duplicates across levels are
-   removed when packing. Still to do: link LODs, add the lights pass, and
-   shrink the textures (642 MB of mostly 32-bit PS2 textures).
+   removed when packing. Textures are prebuilt as ETC1 by `vcstex`. Still to
+   do: link LODs and add the lights pass.
 2. **Collision**: convert the Leeds `col` chunks to COL1.
 3. **Paths**: build IDE/IPL `path` sections from the path node data.
 4. **Pack the output**: `pack_vcs.py` writes the archive and the world
@@ -173,7 +208,8 @@ converted from VCS yet.
   - the loading screens (`SPLASH/LOADSCn.XTX` converted by `vcsconv` to
     `TXD/LOADSCn.TXD`).
 - **From LCS** (`pack_vcs.py --lcs`): `DEFAULT.IDE` and `generic.ide`, every
-  non-map model in its `gta3.img` (players, peds, vehicles, weapons, props),
+  non-map model in its `gta3.img` (players, peds, vehicles, weapons, props;
+  their textures come from the folder's console-built `txd.img` when present),
   the support files in `DATA` (handling, timecycle, particles, weapons, peds,
   surface, water, paths, zones), `anim`, `TEXT`, `neo`, the font, HUD and
   frontend TXDs, the generic models and collision, and the sound effects. The
@@ -194,10 +230,14 @@ D=~/.cache/regta-vcs-converter/data
 python3 -I tools/vcs/pack_vcs.py --level $D/world/beach:vb \
     --level $D/world/mainla:vm --level $D/world/mall:vl \
     --col-dir $D/col --col-defs $D/vcscol.idepl --splash $D/splash \
-    --lcs ~/Downloads/relcs --out $D/revcs-boot
+    --lcs ~/Downloads/relcs --vcstex ~/.cache/regta-vcs-converter/bin/vcstex \
+    --out $D/revcs-boot
 ```
 
-The result (about 870 MB, with a 566 MB `gta3.img`) is copied to
-`sdmc:/3ds/revcs/`. On first boot the engine builds `models/txd.img` from the
-archive's TXDs, which takes a while. You start as the LCS player model, among
-LCS peds and vehicles, in VCS's Vice City.
+The result is copied to `sdmc:/3ds/revcs/`. With `--vcstex` it ships a ready
+`txd.img`, so the first boot does not convert textures. You start as the LCS
+player model, among LCS peds and vehicles, in VCS's Vice City.
+
+The packer checks every archive source before it writes. A partial copy of
+the LCS `gta3.img` (an interrupted FTP transfer, for example) stops it with
+the file name, rather than producing empty entries that would crash the game.
