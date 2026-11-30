@@ -227,9 +227,14 @@ vcstex <out>/models [--quality low|medium|high] [--keep-txds] [--jobs N]
   - Flag 0x10 marks water (boat) nodes.
   - The connection words already match the engine: 14-bit index, plus 0x4000
     for traffic lights and 0x8000 for crosses-road.
-  - VCS car links are 4 bytes: a 15-bit node index and lane counts. The
-    loader places each one halfway along its connection, pointing away from
-    its node.
+  - VCS car links are 4 bytes: a 14-bit node index (bits 14 and 15 are
+    flags, probably traffic-light related), then lane counts (left in bits
+    0-2, right in bits 3-5). The
+    loader places each one halfway along its connection, pointing toward
+    the lower-numbered node, which is the engine's convention (`CCarCtrl`
+    moves a car from node a to node b along `(a >= b ? 1 : -1) * dir`). In VCS data a
+    link's node is always the lower one. The first build pointed links the
+    other way: traffic only survived behind the camera and cars spun out.
 
   Checked on the host: the graph is symmetric, its stored distances match
   the node spacing, and drawn over the radar mosaic every road lines up.

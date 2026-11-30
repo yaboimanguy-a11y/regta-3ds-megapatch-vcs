@@ -487,6 +487,9 @@ LoadVcsPathGraph(CPathFind &pf)
 	for(int i = 0; ok && i < numCarConn; i++)
 		if(pf.m_carPathConnections[i] < 0 || pf.m_carPathConnections[i] >= numLinks)
 			ok = false;
+	for(int l = 0; ok && l < numLinks; l++)
+		if(((links[l*4] | links[l*4+1] << 8) & 0x3FFF) >= numCar)
+			ok = false;
 	if(!ok){
 		BootLog("Paths: DATA/PATHS.BIN is damaged or too big, no road graph");
 		delete[] nodes;
@@ -513,7 +516,7 @@ LoadVcsPathGraph(CPathFind &pf)
 		CCarPathLink &link = pf.m_carPathLinks[l];
 		memset(&link, 0, sizeof(link));
 		const uint8 *raw = &links[l*4];
-		link.pathNodeIndex = (raw[0] | raw[1] << 8) & 0x7FFF;
+		link.pathNodeIndex = (raw[0] | raw[1] << 8) & 0x3FFF;	// bits 14-15 are flags
 		link.numLeftLanes = raw[2] & 7;
 		link.numRightLanes = raw[2] >> 3 & 7;
 		if(link.numLeftLanes + link.numRightLanes == 0)
@@ -521,7 +524,11 @@ LoadVcsPathGraph(CPathFind &pf)
 		link.x = pf.m_pathNodes[link.pathNodeIndex].x;
 		link.y = pf.m_pathNodes[link.pathNodeIndex].y;
 	}
-	// Place each car link halfway along its connection, pointing away from its node.
+	/* Place each car link halfway along its connection. Its direction follows
+	 * the engine convention (see the crossing links in
+	 * PreparePathDataForType): it points toward the lower-numbered node, which
+	 * is also the link's pathNodeIndex in VCS data. CCarCtrl relies on it:
+	 * a car going from node a to node b moves along (a >= b ? 1 : -1) * dir. */
 	for(int i = 0; i < numCar; i++){
 		CPathNode &n = pf.m_pathNodes[i];
 		for(int k = 0; k < n.numLinks; k++){
@@ -534,7 +541,9 @@ LoadVcsPathGraph(CPathFind &pf)
 			CPathNode &o = pf.m_pathNodes[pf.m_connections[c] & 0x3FFF];
 			link.x = (n.x + o.x) / 2;
 			link.y = (n.y + o.y) / 2;
-			CVector2D d(o.x - n.x, o.y - n.y);
+			const int other = pf.m_connections[c] & 0x3FFF;
+			CPathNode &lo = other < i ? o : n, &hi = other < i ? n : o;
+			CVector2D d(lo.x - hi.x, lo.y - hi.y);
 			if(d.MagnitudeSqr() > 0.0f){
 				d.Normalise();
 				link.dirX = d.x * 100.0f;
