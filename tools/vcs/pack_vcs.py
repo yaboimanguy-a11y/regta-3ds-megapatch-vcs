@@ -251,7 +251,8 @@ def main():
     # the LCS gta3.img leaves its directory pointing past the end of the file).
     short = {}
     for name, src in img_files:
-        if isinstance(src, tuple) and (src[1] + src[2]) * SECTOR > os.path.getsize(src[0]):
+        # the last entry may end part-way into its final sector (unpadded file)
+        if isinstance(src, tuple) and src[2] and (src[1] + src[2] - 1) * SECTOR >= os.path.getsize(src[0]):
             short.setdefault(src[0], []).append(name)
     for path, names in short.items():
         print(f"{path} is incomplete ({os.path.getsize(path) / 1e6:.1f} MB): {len(names)} entries "
@@ -265,7 +266,7 @@ def main():
                 with open(src[0], "rb") as f:
                     f.seek(src[1] * SECTOR)
                     data = f.read(src[2] * SECTOR)
-                if len(data) != src[2] * SECTOR or not data:
+                if len(data) <= (src[2] - 1) * SECTOR:
                     sys.exit(f"{src[0]} is incomplete: {name} needs sectors {src[1]}..{src[1] + src[2]}, "
                              f"but the file has {os.path.getsize(src[0]) // SECTOR}. Copy it again.")
             else:
