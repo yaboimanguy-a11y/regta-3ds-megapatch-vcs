@@ -166,6 +166,29 @@ vcstex <out>/models [--quality low|medium|high] [--keep-txds] [--jobs N]
 - Textures decoded back from `txd.img` match the source by eye, including
   alpha cut-outs.
 
+## Map and lighting (Phase 2, stage 1)
+
+- **Radar and touch map.** VCS's 64 `RADARnn.txd` tiles (from `vcsdump img`)
+  use the engine's own grid: -2000..2000 on both axes, 8x8 tiles of 500 units,
+  `radar00` at the north-west corner. This was checked by overlaying the
+  converted buildings on the tile mosaic. `pack_vcs.py --radar DIR` packs
+  them ahead of LCS's tiles. The touch map draws the same tiles, and its pan
+  limits are now -2000..2000.
+- **Pause-menu map.** `--radar` also renders `DATA/menu_map.png` (320x220)
+  from the tiles. The window is centred on (-450, -110) at 0.061 px per
+  unit (`MENU_MAP_*` in the packer, `VCS_MENU_MAP_*` in
+  `vcs/src/core/Radar.h`). reVCS loads it from the SD card instead of the
+  built-in LCS image, so no game data is compiled in.
+- **Timecycle.** `vcsdump timecyc` prints VCS's `CTimeCycle` (game.dat) as
+  192 rows of 52 columns in the reLCS `TIMECYC.DAT` layout.
+  `pack_vcs.py --timecyc FILE` (with `--lcs`) takes the columns VCS lacks
+  (bottom clouds, blur, water) from LCS, and also keeps LCS's 3DS-tuned
+  far clip and fog start, because VCS's PS2 far clip is about 2,000 units.
+- **Not done yet:** far buildings. VCS has about 1,130 unique LOD and 84
+  super-LOD buildings per level pair, but each sector lists which of them
+  to draw (206,000 references in BEACH). The engine's name-paired LOD scheme
+  needs an approximation of that.
+
 ## Next steps (Phase 1: free roam in the VCS map)
 1. **World converter**: Phase 1 is done, and duplicates across levels are
    removed when packing. Textures are prebuilt as ETC1 by `vcstex`. Still to
@@ -230,6 +253,7 @@ D=~/.cache/regta-vcs-converter/data
 python3 -I tools/vcs/pack_vcs.py --level $D/world/beach:vb \
     --level $D/world/mainla:vm --level $D/world/mall:vl \
     --col-dir $D/col --col-defs $D/vcscol.idepl --splash $D/splash \
+    --radar $D/models --timecyc $D/dump/timecyc.txt \
     --lcs ~/Downloads/relcs --vcstex ~/.cache/regta-vcs-converter/bin/vcstex \
     --out $D/revcs-boot
 ```

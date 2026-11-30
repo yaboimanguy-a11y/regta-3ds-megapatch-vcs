@@ -18,6 +18,13 @@ Inputs (all produced locally, never committed):
                        When the folder has the console-built models/txd.img,
                        the LCS textures are taken from it (already in 3DS
                        format) instead of from its gta3.img.
+  --timecyc FILE       VCS timecycle (vcsdump timecyc); written as
+                       DATA/TIMECYC.DAT, with the columns VCS lacks (bottom
+                       clouds, blur, water) and the 3DS-tuned far clip and
+                       fog start taken from the LCS file
+  --radar DIR          the 64 VCS RADARnn.txd tiles; replace LCS's radar
+                       tiles (in-game radar and touch map) and give the
+                       pause-menu map image (DATA/menu_map.png)
   --vcstex PATH        optional: run the vcstex host tool on the result, so
                        the SD folder ships a ready txd.img (ETC1) and its
                        gta3.img carries no PC-format textures.
@@ -82,6 +89,94 @@ def read_img(dir_path):
     return out
 
 
+# Pause-menu map window; keep in step with VCS_MENU_MAP_* in vcs/src/core/Radar.h.
+MENU_MAP_CX, MENU_MAP_CY, MENU_MAP_SCALE = -450.0, -110.0, 0.061
+MENU_MAP_W, MENU_MAP_H = 320, 220
+
+
+def radar_tile_pixels(path):
+    """RGBA rows of a 128x128 D3D8 C8888 radar tile (first texture of the TXD)."""
+    b = open(path, "rb").read()
+    s = 28 + 24
+    platform, = struct.unpack_from("<I", b, s)
+    w, h = struct.unpack_from("<HH", b, s + 80)
+    fmt, = struct.unpack_from("<I", b, s + 72)
+    if platform != 8 or (fmt & 0xF00) not in (0x500, 0x600) or b[s + 87] != 0 or (w, h) != (128, 128):
+        sys.exit(f"{path}: expected a 128x128 32-bit D3D8 radar tile")
+    px = b[s + 92:s + 92 + w * h * 4]
+    return [bytes((px[i + 2], px[i + 1], px[i], 255)) for i in range(0, len(px), 4)]
+
+
+def write_png(path, w, h, rgba_rows):
+    import zlib
+    raw = b"".join(b"\0" + row for row in rgba_rows)
+    def chunk(tag, data):
+        c = struct.pack(">I", len(data)) + tag + data
+        return c + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+    png += chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    open(path, "wb").write(png)
+
+
+def write_menu_map(radar_dir, out_path):
+    """Render the pause-menu map from the radar tiles (radar00 is the north-west
+    tile at (-2000, 2000); 500 world units per 128-pixel tile)."""
+    tiles = {}
+    names = {f.lower(): f for f in os.listdir(radar_dir)}
+    def sample(x, y):
+        tx, ty = int((x + 2000) // 500), int((2000 - y) // 500)
+        if not (0 <= tx < 8 and 0 <= ty < 8):
+            return None
+        i = ty * 8 + tx
+        if i not in tiles:
+            tiles[i] = radar_tile_pixels(os.path.join(radar_dir, names["radar%02d.txd" % i]))
+        px = min(127, int((x + 2000 - tx * 500) * 128 / 500))
+        py = min(127, int((2000 - y - ty * 500) * 128 / 500))
+        return tiles[i][py * 128 + px]
+    water = sample(-1990.0, 1990.0)
+    rows = []
+    for sy in range(MENU_MAP_H):
+        row = []
+        for sx in range(MENU_MAP_W):
+            x = MENU_MAP_CX + (sx + 0.5 - MENU_MAP_W / 2) / MENU_MAP_SCALE
+            y = MENU_MAP_CY - (sy + 0.5 - MENU_MAP_H / 2) / MENU_MAP_SCALE
+            row.append(sample(x, y) or water)
+        rows.append(b"".join(row))
+    write_png(out_path, MENU_MAP_W, MENU_MAP_H, rows)
+
+
+TIMECYC_KEEP_LCS = (33, 34)	# far clip, fog start: keep the 3DS-tuned LCS values
+
+
+def timecyc_rows(path):
+    rows = []
+    for line in open(path, errors="replace"):
+        s = line.strip()
+        if not s or s.startswith("/"):
+            continue
+        rows.append(s.split())
+    return rows
+
+
+def merge_timecyc(vcs_path, lcs_path, out_path):
+    """VCS timecycle rows in the reLCS layout; -1 columns and TIMECYC_KEEP_LCS
+    come from the matching LCS row."""
+    vcs, lcs = timecyc_rows(vcs_path), timecyc_rows(lcs_path)
+    if len(vcs) != 192 or len(lcs) != 192 or any(len(r) != 52 for r in vcs + lcs):
+        sys.exit("timecycle: expected 192 rows of 52 columns in both files")
+    out = ["// Vice City Stories timecycle (pack_vcs.py: VCS values, LCS for missing columns)"]
+    for i, (v, l) in enumerate(zip(vcs, lcs)):
+        if i % 24 == 0:
+            out.append(f"// weather {i // 24}")
+        row = [l[c] if (v[c] in ("-1", "-1.0") or c in TIMECYC_KEEP_LCS) else v[c] for c in range(52)]
+        out.append(" ".join(row))
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    with open(out_path, "w") as f:
+        f.write("\n".join(out) + "\n")
+    return len(vcs)
+
+
 def write_renamed_splash(src, dst, name):
     """Copy a one-texture TXD, renaming its texture (LoadSplash looks it up by name)."""
     data = bytearray(open(src, "rb").read())
@@ -113,6 +208,8 @@ def main():
     ap.add_argument("--splash", help="VCS loading screens converted to LOADSC*.TXD (copied to TXD/)")
     ap.add_argument("--out", required=True)
     ap.add_argument("--first-id", type=int, default=7941)
+    ap.add_argument("--timecyc", help="vcsdump timecyc output; merged with the LCS TIMECYC.DAT (needs --lcs)")
+    ap.add_argument("--radar", help="directory with the VCS RADARnn.txd tiles (vcsdump img output)")
     ap.add_argument("--vcstex")
     ap.add_argument("--etc-quality", default="medium", choices=("low", "medium", "high"))
     args = ap.parse_args()
@@ -187,6 +284,15 @@ def main():
             if os.path.splitext(f)[1].lower() in (".dff", ".txd") and not junk(f):
                 add_img(f, os.path.join(args.models, f))
 
+    # ---- VCS radar tiles (added before LCS, so LCS's radarNN.txd are skipped) ----
+    if args.radar:
+        write_menu_map(args.radar, os.path.join(args.out, "DATA", "menu_map.png"))
+        tiles = [f for f in os.listdir(args.radar) if re.fullmatch(r"radar\d\d\.txd", f, re.I)]
+        if len(tiles) != 64:
+            sys.exit(f"{args.radar}: expected 64 RADARnn.txd tiles, found {len(tiles)}")
+        for f in sorted(tiles):
+            add_img(f.lower(), os.path.join(args.radar, f))
+
     # ---- optional LCS bootstrap ----
     lcs_dat = []
     if args.lcs:
@@ -257,6 +363,10 @@ def main():
             if f.lower() in ("sfx.raw", "sfx.sdt"):
                 copy_file(os.path.join(audio, f), os.path.join(args.out, "AUDIO", f))
         lcs_dat = read_lines(os.path.join(args.lcs, "DATA", "gta_lcs.DAT"))
+        if args.timecyc:
+            n = merge_timecyc(args.timecyc, os.path.join(args.lcs, "DATA", "TIMECYC.DAT"),
+                              os.path.join(args.out, "DATA", "TIMECYC.DAT"))
+            report.append(f"timecycle: {n} VCS rows (far clip and fog start from LCS)")
 
     if args.splash:
         for f in sorted(os.listdir(args.splash)):

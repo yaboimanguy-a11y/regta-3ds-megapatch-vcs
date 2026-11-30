@@ -134,12 +134,35 @@ CreateMenuMapTexture(void)
 {
 	unsigned char *rgba = nil;
 	unsigned width = 0, height = 0;
+#ifdef REVCS_3DS_BUILD
+	/* reVCS: the map is game data, rendered from the VCS radar tiles by
+	 * pack_vcs.py; it is not built into the program. */
+	unsigned char *png = nil;
+	long pngSize = 0;
+	FILE *f = fopen("sdmc:/3ds/revcs/DATA/menu_map.png", "rb");
+	if(f){
+		fseek(f, 0, SEEK_END);
+		pngSize = ftell(f);
+		fseek(f, 0, SEEK_SET);
+		png = (unsigned char*)malloc(pngSize > 0 ? pngSize : 1);
+		if(png && fread(png, 1, pngSize, f) != (size_t)pngSize)
+			pngSize = 0;
+		fclose(f);
+	}
+	unsigned err = png && pngSize > 0 ? lodepng_decode32(&rgba, &width, &height, png, pngSize) : 1;
+	free(png);
+	if(err != 0 || width != 320 || height != 220) {
+		free(rgba);
+		return nil;
+	}
+#else
 	if(lodepng_decode32(&rgba, &width, &height,
 		bottom_menu_map_bin, bottom_menu_map_bin_size) != 0 ||
 		width != 320 || height != 220) {
 		free(rgba);
 		return nil;
 	}
+#endif
 	RwImage *image = RwImageCreate(512, 256, 32);
 	if(image == nil || RwImageAllocatePixels(image) == nil) {
 		if(image) RwImageDestroy(image);

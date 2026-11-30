@@ -36,12 +36,28 @@
  * reference is this bitmap enlarged 4x and cropped by 95px left / 24px top;
  * its marked Shoreside, Staunton and Portland safehouses therefore provide
  * three independent world-to-texture anchors with no guessed landmarks. */
+#ifdef REVCS_3DS_BUILD
+/* reVCS: DATA/menu_map.png is rendered by tools/vcs/pack_vcs.py from the VCS
+ * radar tiles over a fixed window: centre (VCS_MENU_MAP_CX, VCS_MENU_MAP_CY)
+ * at pixel (160, 110), VCS_MENU_MAP_SCALE pixels per world unit, north up.
+ * Keep these in step with MENU_MAP_* in pack_vcs.py. */
+#define VCS_MENU_MAP_CX (-450.0f)
+#define VCS_MENU_MAP_CY (-110.0f)
+#define VCS_MENU_MAP_SCALE 0.061f
+#define LCS_MENU_MAP_XX  VCS_MENU_MAP_SCALE
+#define LCS_MENU_MAP_XY  0.0f
+#define LCS_MENU_MAP_X_OFFSET (160.0f - VCS_MENU_MAP_CX * VCS_MENU_MAP_SCALE)
+#define LCS_MENU_MAP_YX 0.0f
+#define LCS_MENU_MAP_YY (-VCS_MENU_MAP_SCALE)
+#define LCS_MENU_MAP_Y_OFFSET (110.0f + VCS_MENU_MAP_CY * VCS_MENU_MAP_SCALE)
+#else
 #define LCS_MENU_MAP_XX  0.0782302768f
 #define LCS_MENU_MAP_XY  0.0003970529f
 #define LCS_MENU_MAP_X_OFFSET 158.106154f
 #define LCS_MENU_MAP_YX -0.0017029937f
 #define LCS_MENU_MAP_YY -0.0812496454f
 #define LCS_MENU_MAP_Y_OFFSET 81.9969575f
+#endif
 #endif
 
 #if defined(_3DS) && defined(ENABLE_3DS_BOTTOM_RADAR)

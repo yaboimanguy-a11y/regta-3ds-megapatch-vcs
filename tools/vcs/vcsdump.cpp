@@ -7,7 +7,10 @@
 //
 // usage: vcsdump game.dat <what>
 //   what: ide | ipl | 2dfx | zones | cull | pedstats | paths | txd | vehicles
-//         | waterpro | markers
+//         | waterpro | markers | timecyc
+// timecyc prints DATA/TIMECYC.DAT rows in the reLCS layout (8 weathers x 24
+// hours, 52 columns); columns VCS has no data for (bottom clouds, blur,
+// water) are -1 and are filled in from the LCS file by pack_vcs.py.
 // Output goes to stdout (txd writes the embedded *.txd files to the cwd).
 //
 //        vcsdump game.dat col GTA3PS2.IMG
@@ -262,12 +265,46 @@ fail(const char *msg, const char *arg)
 	return 1;
 }
 
+static void
+writeTimecyc(void)
+{
+	CTimeCycle *tc = gamedata->timecycle;
+	if(tc == nil){
+		fprintf(stderr, "no timecycle in game.dat\n");
+		return;
+	}
+	printf("// Vice City Stories timecycle (vcsdump timecyc), reLCS column layout\n");
+	for(int w = 0; w < 8; w++){
+		printf("// WEATHER %d\n", w);
+		for(int h = 0; h < 24; h++){
+			printf("%d %d %d  %d %d %d  %d %d %d  %d %d %d  %d %d %d  "
+			       "%d %d %d  %d %d %d  %d %d %d  %d %d %d  "
+			       "%.1f %.1f %.1f  %d %d %d  %d %d %.1f  "
+			       "%d %d %d  %d %d %d  -1 -1 -1  -1 -1 -1  -1 -1 -1 -1\n",
+				tc->m_nAmbientRed[h][w], tc->m_nAmbientGreen[h][w], tc->m_nAmbientBlue[h][w],
+				tc->m_nAmbientRed_Obj[h][w], tc->m_nAmbientGreen_Obj[h][w], tc->m_nAmbientBlue_Obj[h][w],
+				tc->m_nAmbientRed_Bl[h][w], tc->m_nAmbientGreen_Bl[h][w], tc->m_nAmbientBlue_Bl[h][w],
+				tc->m_nAmbientRed_Obj_Bl[h][w], tc->m_nAmbientGreen_Obj_Bl[h][w], tc->m_nAmbientBlue_Obj_Bl[h][w],
+				tc->m_nDirectionalRed[h][w], tc->m_nDirectionalGreen[h][w], tc->m_nDirectionalBlue[h][w],
+				tc->m_nSkyTopRed[h][w], tc->m_nSkyTopGreen[h][w], tc->m_nSkyTopBlue[h][w],
+				tc->m_nSkyBottomRed[h][w], tc->m_nSkyBottomGreen[h][w], tc->m_nSkyBottomBlue[h][w],
+				tc->m_nSunCoreRed[h][w], tc->m_nSunCoreGreen[h][w], tc->m_nSunCoreBlue[h][w],
+				tc->m_nSunCoronaRed[h][w], tc->m_nSunCoronaGreen[h][w], tc->m_nSunCoronaBlue[h][w],
+				tc->m_fSunSize[h][w] / 10.0f, tc->m_fSpriteSize[h][w] / 10.0f, tc->m_fSpriteBrightness[h][w] / 10.0f,
+				tc->m_nShadowStrength[h][w], tc->m_nLightShadowStrength[h][w], tc->m_nPoleShadowStrength[h][w],
+				tc->m_fFarClip[h][w], tc->m_fFogStart[h][w], tc->m_fLightsOnGroundBrightness[h][w] / 10.0f,
+				tc->m_nLowCloudsRed[h][w], tc->m_nLowCloudsGreen[h][w], tc->m_nLowCloudsBlue[h][w],
+				tc->m_nFluffyCloudsTopRed[h][w], tc->m_nFluffyCloudsTopGreen[h][w], tc->m_nFluffyCloudsTopBlue[h][w]);
+		}
+	}
+}
+
 int
 main(int argc, char *argv[])
 {
 	argv0 = argv[0];
 	if(argc < 3)
-		return fail("usage: vcsdump game.dat ide|ipl|2dfx|zones|cull|pedstats|paths|txd|vehicles|waterpro|markers", nil);
+		return fail("usage: vcsdump game.dat ide|ipl|2dfx|zones|cull|pedstats|paths|txd|vehicles|waterpro|markers|timecyc", nil);
 	if(sizeof(void*) != 4)
 		return fail("must be built as a 32-bit program", nil);
 
@@ -325,6 +362,8 @@ main(int argc, char *argv[])
 		writeWaterpro();
 	else if(strcmp(what, "markers") == 0)
 		extractMarkers();
+	else if(strcmp(what, "timecyc") == 0)
+		writeTimecyc();
 	else if(strcmp(what, "pools") == 0){
 		// slot index, pool, model id, model name, position (free slots skipped)
 		CPool_entity *pools[3] = { gamedata->buildingPool, gamedata->treadablePool, gamedata->dummyPool };

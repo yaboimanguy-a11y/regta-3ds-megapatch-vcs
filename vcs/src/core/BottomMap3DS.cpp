@@ -23,8 +23,9 @@ namespace BottomMap3DS
 {
 using namespace BottomTouchMap;
 
-/* Vice City Stories uses the Vice City map: x -2400..1600, y -2000..2000. */
-static const float kWorldMinX = -2400.0f, kWorldMaxX = 1600.0f;
+/* The VCS radar tiles cover x and y -2000..2000 (8x8 tiles of 500 units, the
+ * same grid as CRadar), and every part of the map lies inside it. */
+static const float kWorldMinX = -2000.0f, kWorldMaxX = 2000.0f;
 static const float kWorldMinY = -2000.0f, kWorldMaxY = 2000.0f;
 
 static State sMap;
