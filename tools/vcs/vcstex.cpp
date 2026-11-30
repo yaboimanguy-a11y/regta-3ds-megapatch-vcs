@@ -6,6 +6,7 @@
 // This tool writes the same file on the host instead:
 //
 //   vcstex <models dir> [--quality low|medium|high] [--keep-txds] [--jobs N]
+//          [--extra REGEX]
 //
 // It reads gta3.img/.dir, converts each TXD to PLATFORM_3DS textures exactly
 // as librw's c3d backend lays them out (texCompress/etc1_common in
@@ -13,6 +14,12 @@
 // ../DATA/CAPS.DAT so the game accepts the image instead of regenerating it.
 // Unless --keep-txds is given, gta3.img/.dir are then rewritten without the
 // converted TXDs (the game reads txd.img first, so they are never used).
+//
+// --extra REGEX moves the TXDs whose name (without .txd) matches, ignoring
+// case, into txdx.img/txdx.dir instead. reVCS mounts txdx.img after txd.img,
+// so texture sets that still change between test builds go there and
+// txd.img stays byte-identical. txdx.img is written even when empty, so an
+// old one on the SD card never shadows a newer txd.img.
 //
 // Build: c++ -O2 -std=c++17 -pthread tools/vcs/vcstex.cpp \
 //            common/librw/src/3ds/tex/rg_etc1.cpp -o vcstex
@@ -26,6 +33,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <regex>
 
 #include "../../common/librw/src/3ds/tex/rg_etc1.h"
 
@@ -348,17 +356,19 @@ static void readEntry(FILE *f, const DirEntry &e, std::vector<u8> &buf)
 int main(int argc, char **argv)
 {
 	if (argc < 2) {
-		fprintf(stderr, "usage: vcstex <models dir> [--quality low|medium|high] [--keep-txds] [--jobs N]\n");
+		fprintf(stderr, "usage: vcstex <models dir> [--quality low|medium|high] [--keep-txds] [--jobs N] [--extra REGEX]\n");
 		return 1;
 	}
 	std::string dir = argv[1];
-	bool keep = false;
+	bool keep = false, haveExtra = false;
+	std::regex extraRe;
 	int jobs = (int)std::thread::hardware_concurrency();
 	gParams.clear();
 	gParams.m_quality = rg_etc1::cMediumQuality;
 	for (int i = 2; i < argc; i++) {
 		std::string a = argv[i];
 		if (a == "--keep-txds") keep = true;
+		else if (a == "--extra" && i + 1 < argc) { extraRe = std::regex(argv[++i], std::regex::icase); haveExtra = true; }
 		else if (a == "--jobs" && i + 1 < argc) jobs = atoi(argv[++i]);
 		else if (a == "--quality" && i + 1 < argc) {
 			std::string q = argv[++i];
@@ -401,25 +411,39 @@ int main(int argc, char **argv)
 		else { textures += j.textures; native += j.native; sqErr += j.sqErr; pixels += j.pixels; }
 	if (failed) { fprintf(stderr, "%zu TXDs failed; nothing written\n", failed); return 1; }
 
-	// txd.img / txd.dir, in the order the TXDs appear in gta3.dir
-	std::string tmpImg = dir + "/txd.img.tmp", tmpDir = dir + "/txd.dir.tmp";
-	FILE *oi = fopen(tmpImg.c_str(), "wb"), *od = fopen(tmpDir.c_str(), "wb");
-	if (!oi || !od) { perror("txd.img"); return 1; }
-	u32 sector = 0;
+	// txd.img / txd.dir (and txdx.img / txdx.dir with --extra), in the order
+	// the TXDs appear in gta3.dir
+	struct ImgOut { std::string base; FILE *img, *dir; u32 sector; uint64_t bytes; size_t count; };
+	ImgOut outs[2] = { { "txd", nullptr, nullptr, 0, 0, 0 }, { "txdx", nullptr, nullptr, 0, 0, 0 } };
+	int numOuts = haveExtra ? 2 : 1;
+	for (int k = 0; k < numOuts; k++) {
+		outs[k].img = fopen((dir + "/" + outs[k].base + ".img.tmp").c_str(), "wb");
+		outs[k].dir = fopen((dir + "/" + outs[k].base + ".dir.tmp").c_str(), "wb");
+		if (!outs[k].img || !outs[k].dir) { perror(outs[k].base.c_str()); return 1; }
+	}
 	uint64_t srcBytes = 0, outBytes = 0;
 	for (Job &j : work) {
+		std::string base(j.entry.name, strlen(j.entry.name) - 4);
+		ImgOut &o = outs[haveExtra && std::regex_search(base, extraRe) ? 1 : 0];
 		DirEntry e;
 		memset(&e, 0, sizeof(e));
-		e.offset = sector;
+		e.offset = o.sector;
 		e.size = (u32)(j.out.size() / SECTOR);
 		strncpy(e.name, j.entry.name, sizeof(e.name) - 1);
-		fwrite(j.out.data(), 1, j.out.size(), oi);
-		fwrite(&e, 32, 1, od);
-		sector += e.size;
+		fwrite(j.out.data(), 1, j.out.size(), o.img);
+		fwrite(&e, 32, 1, o.dir);
+		o.sector += e.size;
+		o.bytes += j.out.size();
+		o.count++;
 		srcBytes += (uint64_t)j.entry.size * SECTOR;
 		outBytes += j.out.size();
 	}
-	fclose(oi); fclose(od);
+	if (haveExtra && outs[1].count == 0) {
+		// keep an empty txdx.img a valid one-sector image
+		static const u8 zero[SECTOR] = {0};
+		fwrite(zero, 1, SECTOR, outs[1].img);
+	}
+	for (int k = 0; k < numOuts; k++) { fclose(outs[k].img); fclose(outs[k].dir); }
 
 	if (!keep) {
 		// gta3.img without the converted TXDs
@@ -443,8 +467,10 @@ int main(int argc, char **argv)
 		rename(nd.c_str(), (dir + "/gta3.dir").c_str());
 		fprintf(stderr, "gta3.img now %.1f MB\n", s * (double)SECTOR / 1e6);
 	} else fclose(img);
-	rename(tmpImg.c_str(), (dir + "/txd.img").c_str());
-	rename(tmpDir.c_str(), (dir + "/txd.dir").c_str());
+	for (int k = 0; k < numOuts; k++) {
+		rename((dir + "/" + outs[k].base + ".img.tmp").c_str(), (dir + "/" + outs[k].base + ".img").c_str());
+		rename((dir + "/" + outs[k].base + ".dir.tmp").c_str(), (dir + "/" + outs[k].base + ".dir").c_str());
+	}
 
 	// DATA/CAPS.DAT: CAPSVERSION 0, rw::platform PLATFORM_3DS, subplatform 0, no DXT
 	std::string caps = dir + "/../DATA/CAPS.DAT";
@@ -454,8 +480,10 @@ int main(int argc, char **argv)
 	fwrite(c, 4, 4, cf);
 	fclose(cf);
 
-	fprintf(stderr, "%zu TXDs (%zu already 3DS format), %zu textures: %.1f MB -> txd.img %.1f MB\n",
+	fprintf(stderr, "%zu TXDs (%zu already 3DS format), %zu textures: %.1f MB -> %.1f MB\n",
 	        work.size(), native, textures, srcBytes / 1e6, outBytes / 1e6);
+	for (int k = 0; k < numOuts; k++)
+		fprintf(stderr, "%s.img: %zu TXDs, %.1f MB\n", outs[k].base.c_str(), outs[k].count, outs[k].bytes / 1e6);
 	if (pixels) {
 		double mse = (double)sqErr / (pixels * 3.0);
 		fprintf(stderr, "ETC1 colour error: RMSE %.2f, PSNR %.1f dB\n", sqrt(mse), mse > 0 ? 10 * log10(255.0 * 255.0 / mse) : 99.0);

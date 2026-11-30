@@ -25,6 +25,12 @@ Inputs (all produced locally, never committed):
   --radar DIR          the 64 VCS RADARnn.txd tiles; replace LCS's radar
                        tiles (in-game radar and touch map) and give the
                        pause-menu map image (DATA/menu_map.png)
+  --volatile REGEX     TXD names (without .txd) that vcstex puts in
+                       models/txdx.img instead of txd.img: texture sets that
+                       still change between test builds, so the 76 MB
+                       txd.img stays the same (default: the radar tiles)
+  --compare DIR        the previous SD folder: list in changed_files.txt
+                       what differs, i.e. what to copy to the 3DS
   --vcstex PATH        optional: run the vcstex host tool on the result, so
                        the SD folder ships a ready txd.img (ETC1) and its
                        gta3.img carries no PC-format textures.
@@ -177,6 +183,37 @@ def merge_timecyc(vcs_path, lcs_path, out_path):
     return len(vcs)
 
 
+def file_digest(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def compare_folders(old, new):
+    """Files to copy to the SD card: 'changed'/'new' paths, plus 'removed'."""
+    ignore = ("pack_report.txt", "changed_files.txt")
+    def listing(root):
+        out = {}
+        for d, _dirs, files in os.walk(root):
+            for f in files:
+                if junk(f) or f in ignore:
+                    continue
+                p = os.path.join(d, f)
+                out[os.path.relpath(p, root)] = p
+        return out
+    a, b = listing(old), listing(new)
+    lines = []
+    for rel in sorted(b):
+        if rel not in a:
+            lines.append(f"new      {rel}  ({os.path.getsize(b[rel]):,} bytes)")
+        elif os.path.getsize(a[rel]) != os.path.getsize(b[rel]) or file_digest(a[rel]) != file_digest(b[rel]):
+            lines.append(f"changed  {rel}  ({os.path.getsize(b[rel]):,} bytes)")
+    lines += [f"removed  {rel}" for rel in sorted(set(a) - set(b))]
+    return lines
+
+
 def write_renamed_splash(src, dst, name):
     """Copy a one-texture TXD, renaming its texture (LoadSplash looks it up by name)."""
     data = bytearray(open(src, "rb").read())
@@ -212,6 +249,9 @@ def main():
     ap.add_argument("--radar", help="directory with the VCS RADARnn.txd tiles (vcsdump img output)")
     ap.add_argument("--vcstex")
     ap.add_argument("--etc-quality", default="medium", choices=("low", "medium", "high"))
+    ap.add_argument("--volatile", default=r"^radar\d\d$",
+                    help="regex of TXD names that go to txdx.img (texture sets still changing)")
+    ap.add_argument("--compare", help="previous SD folder; writes changed_files.txt")
     args = ap.parse_args()
 
     report = []
@@ -477,12 +517,18 @@ def main():
     report.append(f"archive: {len(img_files)} files ({n['.dff']} dff, {n['.txd']} txd, {n['.col']} col, "
                   f"{n['.ifp']} ifp), {offset * SECTOR / 1048576:.1f} MB")
     if args.vcstex:
-        r = subprocess.run([args.vcstex, models_out, "--quality", args.etc_quality],
+        r = subprocess.run([args.vcstex, models_out, "--quality", args.etc_quality,
+                            "--extra", args.volatile],
                            capture_output=True, text=True)
         if r.returncode:
             sys.stderr.write(r.stderr)
             sys.exit("vcstex failed")
         report += [l for l in r.stderr.splitlines() if not l.startswith("  ")]
+    if args.compare:
+        changed = compare_folders(args.compare, args.out)
+        with open(os.path.join(args.out, "changed_files.txt"), "w") as f:
+            f.write("".join(line + "\n" for line in changed))
+        report.append(f"compared with {args.compare}: {len(changed)} changes (changed_files.txt)")
     report += clashes
     with open(os.path.join(args.out, "pack_report.txt"), "w") as f:
         f.write("\n".join(report) + "\n")

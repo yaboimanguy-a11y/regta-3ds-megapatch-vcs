@@ -156,6 +156,18 @@ vcstex <out>/models [--quality low|medium|high] [--keep-txds] [--jobs N]
   `generic.txd` stays, as the console conversion skips it.
 - `pack_vcs.py --vcstex PATH [--etc-quality ...]` runs it as the last
   packing step.
+- **Keeping txd.img stable.** Copying over FTP to the 3DS runs at about
+  0.5–1 MB/s, so a 76 MB `txd.img` takes minutes.
+  - `vcstex --extra REGEX` (`pack_vcs.py --volatile REGEX`, default
+    `^radar\d\d$`) puts texture sets that still change between test builds
+    in `models/txdx.img`.
+  - reVCS mounts `txdx.img` after `txd.img`, so its entries win.
+  - The output is deterministic, so `txd.img` stays byte-identical until a
+    settled texture changes. Widen `--volatile` while working on peds or
+    vehicles.
+- **Copy list.** `pack_vcs.py --compare OLD_FOLDER` writes
+  `changed_files.txt`, the files that are new or changed (by SHA-256)
+  compared with the previous SD folder.
 
 **Results (VCS world and shared models):**
 - 1,380 TXDs (15,703 textures) go from 530 MB to a 78.8 MB `txd.img`, at

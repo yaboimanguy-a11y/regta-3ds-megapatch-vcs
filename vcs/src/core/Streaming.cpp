@@ -308,6 +308,17 @@ CStreaming::Init(void)
 	if (!CheckVideoCardCaps() && txdHandle) {
 		BootLog("Streaming: mounting existing txd.img");
 		CdStreamAddImage("MODELS\\TXD.IMG");
+#ifdef REVCS_3DS_BUILD
+		/* txdx.img holds texture sets that still change between test builds
+		 * (tools/vcs/vcstex --extra), so txd.img can stay the same. It is
+		 * registered last, so its directory is read first and wins. */
+		int txdxHandle = CFileMgr::OpenFile("MODELS\\TXDX.IMG", "r");
+		if (txdxHandle) {
+			CFileMgr::CloseFile(txdxHandle);
+			CdStreamAddImage("MODELS\\TXDX.IMG");
+			BootLog("Streaming: mounting txdx.img");
+		}
+#endif
 		CStreaming::Init2();
 		BootLog("Streaming: Init2 done");
 	} else {
