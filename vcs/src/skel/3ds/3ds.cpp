@@ -30,6 +30,12 @@
 #include "Font.h"
 #include "MemoryMgr.h"
 #include "3dsmovie.h"
+#include "BootLog3DS.h"
+#ifdef REVCS_3DS_BUILD
+// bring-up: record the game state machine in boot.log
+#undef TRACE
+#define TRACE(f) BootLog("state: %s", f)
+#endif
 
 #define MAX_SUBSYSTEMS		(16)
 
@@ -655,6 +661,8 @@ stateMachine()
 		if(FrontEndMenuManager.m_bWantToLoad){
 			TRACE("gGameState = GS_PLAYING_GAME;");
 			InitialiseGame();
+		BootLog("state: InitialiseGame returned");
+			BootLog("state: InitialiseGame returned");
 			FrontEndMenuManager.m_bGameNotLoaded = false;
 			gGameState = GS_PLAYING_GAME;
 			
@@ -664,6 +672,7 @@ stateMachine()
 	case GS_INIT_PLAYING_GAME:
 		TRACE("gGameState = GS_PLAYING_GAME;");
 		InitialiseGame();
+		BootLog("state: InitialiseGame returned");
 		FrontEndMenuManager.m_bGameNotLoaded = false;
 		gGameState = GS_PLAYING_GAME;
 		break;
@@ -702,6 +711,8 @@ ctrInit()
 		printf("sdmc:/3ds/revcs is missing.\n");
 		exit(1);
 	}
+	BootLogOpen();
+	BootLog("ctrInit: in sdmc:/3ds/revcs");
 }
 
 void

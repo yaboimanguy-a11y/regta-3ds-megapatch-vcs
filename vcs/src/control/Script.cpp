@@ -52,6 +52,7 @@
 #include "smallHeap.h"
 #ifdef USE_ADVANCED_SCRIPT_DEBUG_OUTPUT
 #include <stdarg.h>
+#include "BootLog3DS.h"
 #endif
 
 //--LCS: file done except TODOs and command table
@@ -872,13 +873,17 @@ bool CTheScripts::bRevcsFreeRoam;
 void CTheScripts::StartRevcsFreeRoam(void)
 {
 	CVector pos(250.0f, -1250.0f, 20.0f);	// Ocean Beach
+	BootLog("FreeRoam: start");
 	if (!CStreaming::HasModelLoaded(MI_PLAYER)) {
 		CStreaming::RequestSpecialModel(MI_PLAYER, "player", STREAMFLAGS_DONT_REMOVE | STREAMFLAGS_DEPENDENCY);
 		CStreaming::LoadAllRequestedModels(false);
 	}
+	BootLog("FreeRoam: player model %s", CStreaming::HasModelLoaded(MI_PLAYER) ? "loaded" : "NOT loaded");
 	CStreaming::LoadScene(pos);
+	BootLog("FreeRoam: LoadScene done");
 	CColStore::LoadCollision(pos);
 	CStreaming::LoadSceneCollision(pos);
+	BootLog("FreeRoam: collision done");
 	bool found = false;
 	float ground = CWorld::FindGroundZFor3DCoord(pos.x, pos.y, 200.0f, &found);
 	if (found)
@@ -893,7 +898,7 @@ void CTheScripts::StartRevcsFreeRoam(void)
 	TheCamera.SetCameraDirectlyBehindForFollowPed_CamOnAString();
 	TheCamera.SetFadeColour(0, 0, 0);
 	TheCamera.Fade(1.0f, FADE_IN);
-	printf("reVCS free roam: player at %f %f %f (ground %s)\n", pos.x, pos.y, pos.z, found ? "found" : "not found");
+	BootLog("FreeRoam: player at %f %f %f (ground %s)", pos.x, pos.y, pos.z, found ? "found" : "not found");
 }
 #endif
 

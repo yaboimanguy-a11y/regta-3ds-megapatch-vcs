@@ -138,6 +138,7 @@ void DoRWStuffEndOfFrame(void);
 #ifdef _3DS
 #include <3ds.h>
 #include "../../../common/3ds/GameInstallation.h"
+#include "BootLog3DS.h"
 static void
 Show3DSStartupError(const char *text, bool gameFont = true)
 {
@@ -424,7 +425,9 @@ bool CGame::InitialiseOnceAfterRW(void)
 #ifdef GTA_PS2
 	LoadingScreen("Loading the Game", "Initialising audio", GetRandomSplashScreen());
 #endif
+	BootLog("InitialiseOnceAfterRW: audio");
 	DMAudio.Initialise();
+	BootLog("InitialiseOnceAfterRW: audio done");
 
 #ifndef GTA_PS2
 #ifdef EXTERNAL_3D_SOUND

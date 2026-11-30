@@ -88,6 +88,7 @@
 #endif
 #ifdef USE_OUR_VERSIONING
 #include "GitSHA1.h"
+#include "BootLog3DS.h"
 #endif
 
 GlobalScene Scene;
@@ -980,6 +981,7 @@ LoadingScreen(const char *str1, const char *str2, const char *splashscreen)
 {
 	CSprite2d *splash;
 	bool loadingOnly = str1 != nil && str2 == nil && !strcmp(str1, "Loading");
+	BootLog("LoadingScreen: %s / %s (splash %s)", str1 ? str1 : "-", str2 ? str2 : "-", splashscreen ? splashscreen : "-");
 
 #ifdef DISABLE_LOADING_SCREEN
 	if (str1 && str2)

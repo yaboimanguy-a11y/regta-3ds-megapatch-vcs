@@ -38,6 +38,7 @@
 #include "Frontend.h"
 #include "VarConsole.h"
 #include "KeyGen.h"
+#include "BootLog3DS.h"
 
 bool CStreaming::ms_disableStreaming;
 bool CStreaming::ms_bLoadingBigModel;
@@ -305,10 +306,15 @@ CStreaming::Init(void)
 	if (txdHandle)
 		CFileMgr::CloseFile(txdHandle);
 	if (!CheckVideoCardCaps() && txdHandle) {
+		BootLog("Streaming: mounting existing txd.img");
 		CdStreamAddImage("MODELS\\TXD.IMG");
 		CStreaming::Init2();
+		BootLog("Streaming: Init2 done");
 	} else {
+		BootLog("Streaming: building txd.img (txd.img %s, caps %s)", txdHandle ? "present" : "missing",
+		        CheckVideoCardCaps() ? "differ" : "match");
 		CStreaming::Init2();
+		BootLog("Streaming: Init2 done");
 		if (CreateTxdImageForVideoCard()) {
 			CStreaming::Shutdown();
 			CdStreamAddImage("MODELS\\TXD.IMG");

@@ -29,6 +29,7 @@
 #include "Streaming.h"
 #include "ColStore.h"
 #include "Occlusion.h"
+#include "BootLog3DS.h"
 
 char CFileLoader::ms_line[256];
 
@@ -42,6 +43,7 @@ GetFilename(const char *filename)
 void
 LoadingScreenLoadingFile(const char *filename)
 {
+	BootLog("LoadLevel file: %s", filename);
 	sprintf(gString, "Loading %s", GetFilename(filename));
 	LoadingScreen("Loading the Game", gString, nil);
 }
@@ -99,9 +101,11 @@ CFileLoader::LoadLevel(const char *filename)
 				PUSH_MEMID(MEMID_WORLD);
 				CObjectData::Initialise("DATA\\OBJECT.DAT");
 				CStreaming::Init();
+				BootLog("LoadLevel: CStreaming::Init done");
 				POP_MEMID();
 				PUSH_MEMID(MEMID_COLLISION);
 				CColStore::LoadAllCollision();
+				BootLog("LoadLevel: LoadAllCollision done");
 				POP_MEMID();
 				for(int i = 0; i < MODELINFOSIZE; i++)
 					if(CModelInfo::GetModelInfo(i))
@@ -111,6 +115,7 @@ CFileLoader::LoadLevel(const char *filename)
 			PUSH_MEMID(MEMID_WORLD);
 			LoadingScreenLoadingFile(line + 4);
 			LoadScene(line + 4);
+			BootLog("LoadLevel: IPL loaded");
 			POP_MEMID();
 		}else if(strncmp(line, "SPLASH", 6) == 0){
 #ifndef DISABLE_LOADING_SCREEN
@@ -124,6 +129,7 @@ CFileLoader::LoadLevel(const char *filename)
 	}
 
 	CFileMgr::CloseFile(fd);
+	BootLog("LoadLevel: level file done");
 	RwTexDictionarySetCurrent(savedTxd);
 
 	int i;
