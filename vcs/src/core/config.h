@@ -33,14 +33,14 @@ enum Config {
 	NUMOBJECTINFO = 210,
 
 	// Pool sizes
-	NUMPTRNODES = 100000,	// reVCS: big VCS collision pieces span many sectors (LCS: 50000)
+	NUMPTRNODES = 120000,	// reVCS: big VCS collision pieces span many sectors, plus props (LCS: 50000)
 	NUMENTRYINFOS = 4000,
 	NUMPEDS = 140,		// only 70
 	NUMVEHICLES = 110,	// only 70
-	NUMBUILDINGS = 12500,
+	NUMBUILDINGS = 16000,	// reVCS: ~5,400 world + ~4,200 collision + ~3,400 props
 	NUMTREADABLES = 1300,
 	NUMOBJECTS = 475,
-	NUMDUMMIES = 3000,
+	NUMDUMMIES = 4500,
 	NUMAUDIOSCRIPTOBJECTS = 192,
 	NUMCOLMODELS = 14000,	// reVCS: ~9,800 world + LCS stand-ins (LCS: 4400)
 	NUMCUTSCENEOBJECTS = 50,	// not a pool in VC

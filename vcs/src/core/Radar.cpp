@@ -985,6 +985,20 @@ void CRadar::DrawRotatingRadarSprite(CSprite2d* sprite, float x, float y, float 
 	if (m_bDrawingBottomScreen)
 		sizeX = sizeY = 9.0f;
 
+#ifdef REVCS_3DS_BUILD
+	/* LCS' radar_centre is plain white with no outline, and the VCS radar
+	 * tiles have white roads: draw a black copy underneath so it stays visible. */
+	if (m_bDrawingBottomScreen) {
+		const float o = 11.5f;
+		for (uint32 i = 0; i < 4; i++) {
+			const float cornerAngle = i * HALFPI + correctedAngle;
+			curPosn[i].x = x + Sin(cornerAngle) * o;
+			curPosn[i].y = y + Cos(cornerAngle) * o;
+		}
+		sprite->Draw(curPosn[3].x, curPosn[3].y, curPosn[2].x, curPosn[2].y, curPosn[0].x, curPosn[0].y, curPosn[1].x, curPosn[1].y, CRGBA(0, 0, 0, alpha));
+	}
+#endif
+
 	for (uint32 i = 0; i < 4; i++) {
 		const float cornerAngle = i * HALFPI + correctedAngle;
 		curPosn[i].x = x + (0.0f * Cos(cornerAngle) + 1.0f * Sin(cornerAngle)) * sizeX;

@@ -201,12 +201,51 @@ vcstex <out>/models [--quality low|medium|high] [--keep-txds] [--jobs N]
   to draw (206,000 references in BEACH). The engine's name-paired LOD scheme
   needs an approximation of that.
 
+## Props and paths (Phase 2, stage 1)
+- **Where props live.** `vcsdump ipl` prints the building, treadable and
+  dummy pools in that order. The building and treadable rows (6,858) have
+  no streamed model: they are the world-sector geometry that `vcsworld`
+  exports. The dummy pool (3,407 rows) holds the street props (palms,
+  lamps, hydrants, benches, traffic lights), 63 models in all, every one
+  streamed from `GTA3PS2.IMG` (`vcsdump streaminfo` lists stream sizes).
+- **Prop collision** is not in the area collision files: each model info in
+  `game.dat` points at its own. `vcsdump objcol` writes those 63 as
+  `objcol.col` (COL1), packed as `vcsprops.col`.
+- **Packing.** `pack_vcs.py --props DUMPDIR --prop-models DIR` reads
+  `ide.txt`, `ipl.txt` and `objcol.col`, renumbers the props after the
+  collision layer, writes `DATA/MAPS/VCS/vcsprops.ide/.ipl` and packs only
+  the props' DFF/TXD files, so LCS peds and cars still stand in. 29 rows of
+  LCS's `generic.ide` share prop names (Streetlamp1, wastebin...). They are
+  dropped, so the VCS models win. LCS's `OBJECT.DAT` entries still apply,
+  which makes lamps and bins knock-over objects. Prop TXDs go to `txdx.img`.
+- **Paths.** `vcsdump pathgraph` writes `paths.bin`, the compiled VCS graph:
+  3,079 car and 5,308 ped nodes, 17,652 connections and 3,177 car links.
+  `pack_vcs.py --paths` copies it to `DATA/PATHS.BIN`. In reVCS,
+  `CPathFind::LoadPathFindData` loads it instead of building paths from IDE
+  sections. Details:
+  - Node x/y are in 1/8 units and z is in whole units.
+  - Flag 0x10 marks water (boat) nodes.
+  - The connection words already match the engine: 14-bit index, plus 0x4000
+    for traffic lights and 0x8000 for crosses-road.
+  - VCS car links are 4 bytes: a 15-bit node index and lane counts. The
+    loader places each one halfway along its connection, pointing away from
+    its node.
+
+  Checked on the host: the graph is symmetric, its stored distances match
+  the node spacing, and drawn over the radar mosaic every road lines up.
+  Traffic direction on one-way roads is not verified yet (stage 3).
+- **Pools:** NUMBUILDINGS 16,000, NUMDUMMIES 4,500, NUMPTRNODES 120,000.
+- **Radar arrow.** LCS's `radar_centre` is plain white, which disappears on
+  the white roads of the VCS tiles, so reVCS draws a black copy under it on
+  the lower screen.
+
 ## Next steps (Phase 1: free roam in the VCS map)
 1. **World converter**: Phase 1 is done, and duplicates across levels are
    removed when packing. Textures are prebuilt as ETC1 by `vcstex`. Still to
    do: link LODs and add the lights pass.
 2. **Collision**: convert the Leeds `col` chunks to COL1.
-3. **Paths**: build IDE/IPL `path` sections from the path node data.
+3. **Paths**: done. The compiled VCS graph is loaded as is (see *Props and
+   paths*).
 4. **Pack the output**: `pack_vcs.py` writes the archive and the world
    definitions. Still to do: a `convert-vcs.sh` that runs every step from the
    ISO, hooked into `setup-game.sh revcs`, plus the full `gta_vcs.dat`.
@@ -266,8 +305,9 @@ python3 -I tools/vcs/pack_vcs.py --level $D/world/beach:vb \
     --level $D/world/mainla:vm --level $D/world/mall:vl \
     --col-dir $D/col --col-defs $D/vcscol.idepl --splash $D/splash \
     --radar $D/models --timecyc $D/dump/timecyc.txt \
+    --props $D/dump --prop-models $D/models --paths $D/dump/paths.bin \
     --lcs ~/Downloads/relcs --vcstex ~/.cache/regta-vcs-converter/bin/vcstex \
-    --out $D/revcs-boot
+    --out $D/revcs-boot --compare <previous SD folder>
 ```
 
 The result is copied to `sdmc:/3ds/revcs/`. With `--vcstex` it ships a ready

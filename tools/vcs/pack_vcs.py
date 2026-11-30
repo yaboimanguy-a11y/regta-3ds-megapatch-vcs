@@ -8,6 +8,13 @@ Inputs (all produced locally, never committed):
   --col-dir DIR        VCS collision areas (*.col) from vcsdump.wasm `col`
   --col-defs FILE      collision-only IDE+IPL from vcsdump.wasm `colinst`
   --models DIR         optional: VCS shared models (vcsdump.wasm `img`)
+  --props DUMPDIR      VCS placed props (lamps, palms, benches...): the
+                       dummy-pool rows of `vcsdump ipl` (ipl.txt), their IDE
+                       entries from `vcsdump ide` (ide.txt) and their
+                       collision from `vcsdump objcol` (objcol.col).  Needs
+                       --prop-models, the `vcsdump img` output; only the
+                       props' own models and TXDs are packed, so the LCS
+                       peds and cars still stand in.
   --splash DIR         VCS loading screens, SPLASH/LOADSCn.XTX converted with
                        vcsconv.wasm to LOADSCn.TXD (copied to TXD/)
   --lcs DIR            optional bootstrap: a converted LCS data folder
@@ -18,6 +25,9 @@ Inputs (all produced locally, never committed):
                        When the folder has the console-built models/txd.img,
                        the LCS textures are taken from it (already in 3DS
                        format) instead of from its gta3.img.
+  --paths FILE         the VCS road/ped path graph from `vcsdump pathgraph`
+                       (paths.bin), copied to DATA/PATHS.BIN, which reVCS
+                       loads instead of building paths from the IDE files
   --timecyc FILE       VCS timecycle (vcsdump timecyc); written as
                        DATA/TIMECYC.DAT, with the columns VCS lacks (bottom
                        clouds, blur, water) and the 3DS-tuned far clip and
@@ -241,6 +251,9 @@ def main():
     ap.add_argument("--col-dir")
     ap.add_argument("--col-defs")
     ap.add_argument("--models")
+    ap.add_argument("--props", help="vcsdump output folder with ide.txt, ipl.txt, objcol.col")
+    ap.add_argument("--paths", help="vcsdump pathgraph output (paths.bin), copied to DATA/PATHS.BIN")
+    ap.add_argument("--prop-models", help="vcsdump img output (the props' DFF/TXD files)")
     ap.add_argument("--lcs")
     ap.add_argument("--splash", help="VCS loading screens converted to LOADSC*.TXD (copied to TXD/)")
     ap.add_argument("--out", required=True)
@@ -269,6 +282,7 @@ def main():
 
     # ---- VCS world, deduplicated across levels ----
     kept_ide, kept_ipl, used_txds, seen_pos = [], [], set(), {}
+    kept_ide_by_name = {}
     dropped, clashes = 0, []
     for spec in args.level:
         directory, prefix = spec.rsplit(":", 1)
@@ -286,6 +300,7 @@ def main():
                 clashes.append(f"{name} at {pos} differs from an earlier copy (kept both)")
             seen_pos.setdefault(pos, []).append(key)
             kept_ide.append(ide[name])
+            kept_ide_by_name[name] = ide[name]
             kept_ipl.append(row)
             add_img(name + ".dff", os.path.join(directory, name + ".dff"))
             used_txds.add((ide[name][2], directory))
@@ -297,6 +312,23 @@ def main():
         report.append(f"level {prefix}: kept {kept}, dropped {level_dropped} duplicates")
     for txd, directory in sorted(used_txds):
         add_img(txd + ".txd", os.path.join(directory, txd + ".txd"))
+    # Guard: every material texture of a kept building must be in its sector TXD
+    # (vcsworld drops textures it cannot convert; the engine would then draw
+    # the bare vertex colour).
+    tex_re = re.compile(rb"v[a-z]_t[0-9A-F]{4}")
+    txd_tex, tex_total, tex_missing = {}, 0, 0
+    for row in kept_ipl:
+        name = row[1]
+        directory = next(d for t, d in used_txds if t == kept_ide_by_name[name][2])
+        txd = kept_ide_by_name[name][2]
+        if txd not in txd_tex:
+            with open(os.path.join(directory, txd + ".txd"), "rb") as f:
+                txd_tex[txd] = set(tex_re.findall(f.read()))
+        with open(os.path.join(directory, name + ".dff"), "rb") as f:
+            names = set(tex_re.findall(f.read()))
+        tex_total += len(names)
+        tex_missing += len(names - txd_tex[txd])
+    report.append(f"world textures: {tex_total} material textures, {tex_missing} missing from their TXD")
     report.append(f"dropped {dropped} duplicate buildings; same position but different content: {len(clashes)}")
 
     # ---- VCS collision layer ----
@@ -323,6 +355,59 @@ def main():
         for f in sorted(os.listdir(args.models)):
             if os.path.splitext(f)[1].lower() in (".dff", ".txd") and not junk(f):
                 add_img(f, os.path.join(args.models, f))
+
+    # ---- VCS path graph ----
+    if args.paths:
+        with open(args.paths, "rb") as f:
+            hdr = struct.unpack("<8i", f.read(32))
+        if hdr[0] != 0x48545056 or hdr[1] != 1:
+            sys.exit(f"{args.paths}: not a vcsdump pathgraph file")
+        os.makedirs(os.path.join(args.out, "DATA"), exist_ok=True)
+        shutil.copyfile(args.paths, os.path.join(args.out, "DATA", "PATHS.BIN"))
+        report.append(f"paths: {hdr[3]} car + {hdr[4]} ped nodes, {hdr[5]} connections, {hdr[7]} car links")
+
+    # ---- VCS placed props (dummy pool) ----
+    prop_ide, prop_ipl, prop_txds, tobj_ids = [], [], set(), set()
+    if args.props:
+        if not args.prop_models:
+            sys.exit("--props needs --prop-models")
+        files = {f.lower(): f for f in os.listdir(args.prop_models)}
+        ide = ide_sections(read_lines(os.path.join(args.props, "ide.txt")))
+        defs = {r[0]: r for sec in ("objs", "tobj") for r in ide.get(sec, [])}
+        tobj_ids = {r[0] for r in ide.get("tobj", [])}
+        rows = ide_sections(read_lines(os.path.join(args.props, "ipl.txt")))["inst"]
+        no_def = no_model = lod = 0
+        used = {}
+        for r in rows:
+            d = defs.get(r[0])
+            if d is None:
+                no_def += 1
+                continue
+            name, txd = d[1], d[2]
+            # Building-pool rows have no streamed model: they are the world
+            # sector geometry that vcsworld already exports.
+            if name.lower() + ".dff" not in files or name.lower() == "null":
+                no_model += 1
+                continue
+            if LOD_COL.search(name):
+                lod += 1
+                continue
+            used[r[0]] = d
+            prop_ipl.append(r)
+        for vid, d in used.items():
+            name, txd = d[1], d[2]
+            if name.lower() + ".dff" in taken:
+                sys.exit(f"prop model {name} clashes with an earlier archive entry")
+            add_img(name + ".dff", os.path.join(args.prop_models, files[name.lower() + ".dff"]))
+            if txd.lower() != "generic" and txd.lower() + ".txd" in files and txd.lower() + ".txd" not in taken:
+                add_img(txd + ".txd", os.path.join(args.prop_models, files[txd.lower() + ".txd"]))
+                prop_txds.add(txd.lower())
+            prop_ide.append(d)
+        add_img("vcsprops.col", os.path.join(args.props, "objcol.col"))
+        report.append(f"props: {len(prop_ide)} models, {len(prop_ipl)} placements, {len(prop_txds)} TXDs "
+                      f"({no_model} world-building rows, {no_def} without IDE, {lod} low-detail left out)")
+
+    prop_model_names = {d[1].lower() for d in prop_ide}
 
     # ---- VCS radar tiles (added before LCS, so LCS's radarNN.txd are skipped) ----
     if args.radar:
@@ -367,7 +452,8 @@ def main():
         skipped_map = from_native = 0
         for name, off, size in read_img(os.path.join(args.lcs, "models", "gta3.dir")):
             base, ext = os.path.splitext(name.lower())
-            if (ext == ".dff" and base in map_models) or (ext == ".txd" and base in map_txds) or ext == ".col":
+            if (ext == ".dff" and (base in map_models or base in prop_model_names)) \
+                    or (ext == ".txd" and base in map_txds) or ext == ".col":
                 skipped_map += 1
                 continue
             if ext == ".txd" and name.lower() in native:
@@ -392,7 +478,21 @@ def main():
             if os.path.isfile(p) and not junk(f) and f.lower() not in ("gta_lcs.dat", "main.scm", "caps.dat"):
                 copy_file(p, os.path.join(args.out, "DATA", f))
         copy_tree(os.path.join("DATA", "PATHS"))
-        copy_file(os.path.join(maps, "generic.ide"), os.path.join(args.out, "DATA", "MAPS", "generic.ide"))
+        # VCS props reuse a few LCS generic names (Streetlamp1, wastebin...):
+        # the VCS definitions win, so drop those rows from LCS's generic.ide.
+        generic_out = os.path.join(args.out, "DATA", "MAPS", "generic.ide")
+        os.makedirs(os.path.dirname(generic_out), exist_ok=True)
+        dropped_generic = []
+        with open(generic_out, "w", encoding="latin-1") as f:
+            for line in read_lines(os.path.join(maps, "generic.ide")):
+                fields = [x.strip() for x in line.split("#", 1)[0].split(",")]
+                if len(fields) > 2 and fields[1].lower() in prop_model_names:
+                    dropped_generic.append(fields[1])
+                    continue
+                f.write(line + "\n")
+        if dropped_generic:
+            report.append(f"generic.ide: {len(dropped_generic)} LCS rows replaced by VCS props "
+                          f"({', '.join(sorted(dropped_generic))})")
         for rel in ("anim", "TEXT", "neo", os.path.join("models", "generic"), os.path.join("models", "coll")):
             copy_tree(rel)
         for f in os.listdir(os.path.join(args.lcs, "models")):
@@ -481,9 +581,26 @@ def main():
         write_defs(os.path.join(maps_out, "vcscol.ide"), "VCS world collision (vcsdump colinst)", col_ide, None)
         write_defs(os.path.join(maps_out, "vcscol.ipl"), "VCS world collision placements", None, col_ipl)
 
+    if prop_ide:
+        first = max([int(new_id[k]) for k in new_id] + [int(r[0]) for r in col_ide]) + 1
+        prop_id = {}
+        for d in sorted(prop_ide, key=lambda r: int(r[0])):
+            prop_id[d[0]] = str(first + len(prop_id))
+        objs = [[prop_id[d[0]]] + d[1:] for d in sorted(prop_ide, key=lambda r: int(r[0])) if d[0] not in tobj_ids]
+        tobj = [[prop_id[d[0]]] + d[1:] for d in sorted(prop_ide, key=lambda r: int(r[0])) if d[0] in tobj_ids]
+        with open(os.path.join(maps_out, "vcsprops.ide"), "w") as f:
+            f.write("# Vice City Stories props (pack_vcs.py)\n")
+            f.write("objs\n" + "".join(", ".join(r) + "\n" for r in objs) + "end\n")
+            f.write("tobj\n" + "".join(", ".join(r) + "\n" for r in tobj) + "end\n")
+        write_defs(os.path.join(maps_out, "vcsprops.ipl"), "Vice City Stories prop placements (pack_vcs.py)",
+                   None, [[prop_id[r[0]]] + r[1:] for r in prop_ipl])
+        report.append(f"props: ids {first}..{first + len(prop_id) - 1}")
+
     # ---- level file: LCS support lines (with --lcs), VCS world instead of the LCS map ----
-    vcs_ides = ["IDE DATA/MAPS/VCS/vcsworld.ide"] + (["IDE DATA/MAPS/VCS/vcscol.ide"] if col_ide else [])
-    vcs_ipls = ["IPL DATA/MAPS/VCS/vcsworld.ipl"] + (["IPL DATA/MAPS/VCS/vcscol.ipl"] if col_ide else [])
+    vcs_ides = ["IDE DATA/MAPS/VCS/vcsworld.ide"] + (["IDE DATA/MAPS/VCS/vcscol.ide"] if col_ide else []) \
+        + (["IDE DATA/MAPS/VCS/vcsprops.ide"] if prop_ide else [])
+    vcs_ipls = ["IPL DATA/MAPS/VCS/vcsworld.ipl"] + (["IPL DATA/MAPS/VCS/vcscol.ipl"] if col_ide else []) \
+        + (["IPL DATA/MAPS/VCS/vcsprops.ipl"] if prop_ide else [])
     out_lines = ["# reVCS level file (pack_vcs.py)"]
     ides_done = False
     for line in lcs_dat:
@@ -518,7 +635,9 @@ def main():
                   f"{n['.ifp']} ifp), {offset * SECTOR / 1048576:.1f} MB")
     if args.vcstex:
         r = subprocess.run([args.vcstex, models_out, "--quality", args.etc_quality,
-                            "--extra", args.volatile],
+                            "--extra", args.volatile + (
+                                "|^(" + "|".join(sorted(re.escape(t) for t in prop_txds)) + ")$"
+                                if prop_txds else "")],
                            capture_output=True, text=True)
         if r.returncode:
             sys.stderr.write(r.stderr)

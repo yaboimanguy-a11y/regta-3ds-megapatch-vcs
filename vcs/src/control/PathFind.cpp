@@ -7,6 +7,9 @@
 #include "World.h"
 #include "Lines.h"	// for debug
 #include "PathFind.h"
+#ifdef REVCS_3DS_BUILD
+#include "BootLog3DS.h"
+#endif
 
 bool gbShowPedPaths;
 bool gbShowCarPaths;
@@ -430,10 +433,152 @@ CPathFind::CalcNodeCoors(float x, float y, float z, int32 id, CVector *out)
 	*out = m_mapObjects[id]->GetMatrix() * pos;
 }
 
+#ifdef REVCS_3DS_BUILD
+/* reVCS: the compiled VCS path graph, DATA/PATHS.BIN, written by
+ * `vcsdump pathgraph` (tools/vcs/vcsdump.cpp): "VPTH", version 1, six counts,
+ * then nodes, connections, distances, car path connections and car path
+ * links in the Leeds VCS layout.  The connection words already match ours
+ * (14-bit node index, traffic light 0x4000, crosses road 0x8000).  VCS car
+ * path links carry only the node index and lane counts, so their position
+ * and direction are rebuilt from the two nodes they join. */
+struct VcsPathNode
+{
+	int16 x, y;	// 1/8 units
+	int8 z;		// units
+	uint8 group;
+	int16 firstLink;
+	uint16 numLinks : 4;
+	uint16 flags : 12;
+};
+
+static bool
+LoadVcsPathGraph(CPathFind &pf)
+{
+	int fd = CFileMgr::OpenFile("DATA\\PATHS.BIN", "rb");
+	if(fd == 0){
+		BootLog("Paths: no DATA/PATHS.BIN, no road graph");
+		return false;
+	}
+	int32 hdr[8];
+	bool ok = CFileMgr::Read(fd, (const char*)hdr, sizeof(hdr)) == sizeof(hdr) &&
+		hdr[0] == 0x48545056 && hdr[1] == 1;
+	const int32 numNodes = hdr[2], numCar = hdr[3], numConn = hdr[5], numCarConn = hdr[6], numLinks = hdr[7];
+	if(ok && (numNodes <= 0 || numNodes > NUM_PATHNODES || numCar > numNodes ||
+	          numConn > NUM_PATHCONNECTIONS || numCarConn > numConn || numLinks > NUM_CARPATHLINKS))
+		ok = false;
+	VcsPathNode *nodes = nil;
+	uint8 *links = nil;
+	if(ok){
+		nodes = new VcsPathNode[numNodes];
+		links = new uint8[numLinks*4 + 4];
+		ok = CFileMgr::Read(fd, (const char*)nodes, numNodes*sizeof(VcsPathNode)) == (ssize_t)(numNodes*sizeof(VcsPathNode)) &&
+			CFileMgr::Read(fd, (const char*)pf.m_connections, numConn*2) == numConn*2 &&
+			CFileMgr::Read(fd, (const char*)pf.m_distances, numConn) == numConn &&
+			CFileMgr::Read(fd, (const char*)pf.m_carPathConnections, numCarConn*2) == numCarConn*2 &&
+			CFileMgr::Read(fd, (const char*)links, numLinks*4) == numLinks*4;
+	}
+	CFileMgr::CloseFile(fd);
+	for(int i = 0; ok && i < numNodes; i++)
+		if(nodes[i].firstLink < 0 || nodes[i].firstLink + nodes[i].numLinks > numConn)
+			ok = false;
+	for(int i = 0; ok && i < numConn; i++)
+		if((pf.m_connections[i] & 0x3FFF) >= numNodes)
+			ok = false;
+	for(int i = 0; ok && i < numCarConn; i++)
+		if(pf.m_carPathConnections[i] < 0 || pf.m_carPathConnections[i] >= numLinks)
+			ok = false;
+	if(!ok){
+		BootLog("Paths: DATA/PATHS.BIN is damaged or too big, no road graph");
+		delete[] nodes;
+		delete[] links;
+		return false;
+	}
+
+	for(int i = 0; i < numNodes; i++){
+		CPathNode &n = pf.m_pathNodes[i];
+		memset(&n, 0, sizeof(n));
+		n.prevIndex = -1;
+		n.nextIndex = -1;
+		n.x = nodes[i].x;
+		n.y = nodes[i].y;
+		n.z = nodes[i].z * 8;
+		n.distance = MAX_DIST;
+		n.firstLink = nodes[i].firstLink;
+		n.numLinks = nodes[i].numLinks;
+		n.bWaterPath = !!(nodes[i].flags & 0x10);	// set on every sea node
+		n.speedLimit = 0;
+		n.spawnRate = 15;
+	}
+	for(int l = 0; l < numLinks; l++){
+		CCarPathLink &link = pf.m_carPathLinks[l];
+		memset(&link, 0, sizeof(link));
+		const uint8 *raw = &links[l*4];
+		link.pathNodeIndex = (raw[0] | raw[1] << 8) & 0x7FFF;
+		link.numLeftLanes = raw[2] & 7;
+		link.numRightLanes = raw[2] >> 3 & 7;
+		if(link.numLeftLanes + link.numRightLanes == 0)
+			link.numLeftLanes = link.numRightLanes = 1;
+		link.x = pf.m_pathNodes[link.pathNodeIndex].x;
+		link.y = pf.m_pathNodes[link.pathNodeIndex].y;
+	}
+	// Place each car link halfway along its connection, pointing away from its node.
+	for(int i = 0; i < numCar; i++){
+		CPathNode &n = pf.m_pathNodes[i];
+		for(int k = 0; k < n.numLinks; k++){
+			const int c = n.firstLink + k;
+			if(c >= numCarConn)
+				continue;
+			CCarPathLink &link = pf.m_carPathLinks[pf.m_carPathConnections[c]];
+			if(link.pathNodeIndex != i)
+				continue;
+			CPathNode &o = pf.m_pathNodes[pf.m_connections[c] & 0x3FFF];
+			link.x = (n.x + o.x) / 2;
+			link.y = (n.y + o.y) / 2;
+			CVector2D d(o.x - n.x, o.y - n.y);
+			if(d.MagnitudeSqr() > 0.0f){
+				d.Normalise();
+				link.dirX = d.x * 100.0f;
+				link.dirY = d.y * 100.0f;
+			}
+		}
+	}
+	delete[] nodes;
+	delete[] links;
+
+	pf.m_numPathNodes = numNodes;
+	pf.m_numCarPathNodes = numCar;
+	pf.m_numPedPathNodes = numNodes - numCar;
+	pf.m_numConnections = numConn;
+	pf.m_numCarPathLinks = numLinks;
+	pf.m_numMapObjects = 0;
+	pf.CountFloodFillGroups(PATH_CAR);
+	pf.CountFloodFillGroups(PATH_PED);
+	BootLog("Paths: VCS graph, %d car + %d ped nodes, %d connections, %d car links, %d+%d groups",
+		numCar, numNodes - numCar, numConn, numLinks, pf.m_numGroups[PATH_CAR], pf.m_numGroups[PATH_PED]);
+	return true;
+}
+#endif
+
 bool
 CPathFind::LoadPathFindData(void)
 {
 	CFileMgr::SetDir("");
+#ifdef REVCS_3DS_BUILD
+	if(LoadVcsPathGraph(*this)){
+		// The tile path tables from the IDEs are not needed any more.
+		delete[] InfoForTileCars;
+		InfoForTileCars = nil;
+		delete[] InfoForTilePeds;
+		InfoForTilePeds = nil;
+		delete[] DetachedInfoForTileCars;
+		DetachedInfoForTileCars = nil;
+		delete[] DetachedInfoForTilePeds;
+		DetachedInfoForTilePeds = nil;
+		delete[] TempExternalNodes;
+		TempExternalNodes = nil;
+		return true;
+	}
+#endif
 	return false;
 }
 

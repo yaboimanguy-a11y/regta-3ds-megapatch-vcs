@@ -304,7 +304,7 @@ main(int argc, char *argv[])
 {
 	argv0 = argv[0];
 	if(argc < 3)
-		return fail("usage: vcsdump game.dat ide|ipl|2dfx|zones|cull|pedstats|paths|txd|vehicles|waterpro|markers|timecyc", nil);
+		return fail("usage: vcsdump game.dat ide|ipl|2dfx|zones|cull|pedstats|paths|txd|vehicles|waterpro|markers|timecyc|streaminfo|objcol|pathgraph", nil);
 	if(sizeof(void*) != 4)
 		return fail("must be built as a 32-bit program", nil);
 
@@ -342,6 +342,64 @@ main(int argc, char *argv[])
 		dumpInstances(gamedata->treadablePool);
 		dumpInstances(gamedata->dummyPool);
 		printf("end\n");
+	}else if(strcmp(what, "streaminfo") == 0){
+		// id, name, cdPosn, cdSize (sectors) for every model slot
+		CStreaming *st = gamedata->streaming_Inst;
+		const int txdOffset = st->GetTxdOffset();
+		for(int id = 0; id < txdOffset; id++){
+			CBaseModelInfo *mi = id < gamedata->numModelInfos ? gamedata->modelInfoPtrs[id] : nil;
+			if(mi == nil) continue;
+			CStreamingInfo *si = &st->ms_aInfoForModel[id];
+			printf("%d, %s, %d, %d\n", id, mi->name ? mi->name : "null", si->cdPosn, si->cdSize);
+		}
+	}else if(strcmp(what, "objcol") == 0){
+		/* Collision of the dummy-pool (prop) models, kept in game.dat itself
+		 * rather than in the area collision files: written as objcol.col. */
+		FILE *f = fopen("objcol.col", "wb");
+		if(f == nil) return fail("can't write", "objcol.col");
+		uint8 *lo = (uint8*)gamedata, *hi = lo + header.fileSize;
+		std::vector<bool> done(gamedata->numModelInfos, false);
+		int written = 0, none = 0;
+		CPool_entity *pool = gamedata->dummyPool;
+		for(int i = 0; i < pool->size; i++){
+			if(pool->flags[i] & 0x80) continue;
+			int id = pool->items[i].modelIndex;
+			if(id < 0 || id >= gamedata->numModelInfos || done[id]) continue;
+			done[id] = true;
+			CBaseModelInfo *mi = gamedata->modelInfoPtrs[id];
+			CColModel *cm = mi ? mi->colModel : nil;
+			if(cm == nil || (uint8*)cm < lo || (uint8*)cm >= hi){ none++; continue; }
+			char name[32];
+			colModelName(name, id);
+			writeCol1(f, name, cm);
+			written++;
+		}
+		fclose(f);
+		fprintf(stderr, "vcsdump: objcol: %d prop collision models, %d props without\n", written, none);
+	}else if(strcmp(what, "pathgraph") == 0){
+		/* The compiled VCS path graph, raw, for the reVCS loader
+		 * (CPathFind::LoadPathFindData): "VPTH", version 1, then the counts
+		 * numNodes, numCarNodes, numPedNodes, numConnections,
+		 * numCarPathConnections, numCarPathLinks (int32 each), then
+		 * nodes (x, y int16 in 1/8 units; z int8 in units; group uint8;
+		 * firstLink int16; numLinks:4 + flags:12 uint16), connections
+		 * (uint16), distances (uint8), car path connections (uint16) and the
+		 * 4-byte car path links. */
+		CPathFind *pf = gamedata->paths;
+		FILE *f = fopen("paths.bin", "wb");
+		if(f == nil) return fail("can't write", "paths.bin");
+		int32 hdr[8] = { 0x48545056, 1, pf->m_numPathNodes, pf->m_numCarPathNodes, pf->m_numPedPathNodes,
+			pf->m_numConnections, pf->m_numCarPathConnections, pf->m_numCarPathLinks };
+		fwrite(hdr, 4, 8, f);
+		fwrite(pf->m_pathNodes, sizeof(CPathNode), pf->m_numPathNodes, f);
+		fwrite(pf->m_connections, sizeof(CPathConnection), pf->m_numConnections, f);
+		fwrite(pf->m_distances, 1, pf->m_numConnections, f);
+		fwrite(pf->m_carPathConnections, 2, pf->m_numCarPathConnections, f);
+		fwrite(pf->m_carPathLinks, sizeof(CCarPathLink), pf->m_numCarPathLinks, f);
+		fclose(f);
+		fprintf(stderr, "vcsdump: pathgraph: %d nodes (%d car, %d ped), %d connections, %d car connections, %d car links; node %d bytes\n",
+			pf->m_numPathNodes, pf->m_numCarPathNodes, pf->m_numPedPathNodes, pf->m_numConnections,
+			pf->m_numCarPathConnections, pf->m_numCarPathLinks, (int)sizeof(CPathNode));
 	}else if(strcmp(what, "zones") == 0){
 		printf("zone\n");
 		dumpZones();
