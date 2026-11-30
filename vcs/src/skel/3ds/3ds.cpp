@@ -661,7 +661,6 @@ stateMachine()
 		if(FrontEndMenuManager.m_bWantToLoad){
 			TRACE("gGameState = GS_PLAYING_GAME;");
 			InitialiseGame();
-		BootLog("state: InitialiseGame returned");
 			BootLog("state: InitialiseGame returned");
 			FrontEndMenuManager.m_bGameNotLoaded = false;
 			gGameState = GS_PLAYING_GAME;

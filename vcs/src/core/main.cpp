@@ -912,6 +912,11 @@ LoadSplash(const char *name)
 		if(txd)
 			CTxdStore::RemoveTxd(splashTxdId);
 		CTxdStore::LoadTxd(splashTxdId, filename);
+		{
+			static int missing;
+			if(CTxdStore::GetSlot(splashTxdId)->texDict == nil && missing++ < 5)
+				BootLog("LoadSplash: TXD\\%s missing", filename);
+		}
 		CTxdStore::AddRef(splashTxdId);
 		CTxdStore::PushCurrentTxd();
 		CTxdStore::SetCurrentTxd(splashTxdId);

@@ -81,6 +81,18 @@ def read_img(dir_path):
     return out
 
 
+def write_renamed_splash(src, dst, name):
+    """Copy a one-texture TXD, renaming its texture (LoadSplash looks it up by name)."""
+    data = bytearray(open(src, "rb").read())
+    count, = struct.unpack_from("<H", data, 24)
+    if struct.unpack_from("<I", data, 0)[0] != 0x16 or count != 1 or struct.unpack_from("<I", data, 28)[0] != 0x15:
+        sys.exit(f"{src}: expected a one-texture TXD")
+    name_off = 28 + 12 + 12 + 8	# TEXTURENATIVE, STRUCT, platform, filter flags
+    data[name_off:name_off + 32] = name.encode("latin-1").ljust(32, b"\0")
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    open(dst, "wb").write(data)
+
+
 def copy_file(src, dst):
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     shutil.copyfile(src, dst)
@@ -241,6 +253,14 @@ def main():
         for f in sorted(os.listdir(args.splash)):
             if f.upper().startswith("LOADSC") and f.upper().endswith(".TXD") and not junk(f):
                 copy_file(os.path.join(args.splash, f), os.path.join(args.out, "TXD", f.upper()))
+        # The engine also asks for splash textures VCS does not have: "sceelee"
+        # (front end) and "splash1".."splash3" (level changes). Without them it
+        # retries the missing file on every call. Write renamed copies of a
+        # VCS loading screen.
+        src = os.path.join(args.out, "TXD", "LOADSC0.TXD")
+        if os.path.exists(src):
+            for alias in ("sceelee", "splash1", "splash2", "splash3"):
+                write_renamed_splash(src, os.path.join(args.out, "TXD", alias.upper() + ".TXD"), alias)
 
     # ---- write archive ----
     models_out = os.path.join(args.out, "models")

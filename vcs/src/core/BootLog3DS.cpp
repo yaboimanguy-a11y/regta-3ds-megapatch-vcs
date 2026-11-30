@@ -12,19 +12,19 @@ void
 BootLogOpen(void)
 {
 	sBootTime = osGetTime();
-	FILE *f = fopen("boot.log", "w");
+	FILE *f = fopen("sdmc:/3ds/revcs/boot.log", "w");
 	if(f){
 		fprintf(f, "reVCS boot log, built " __DATE__ " " __TIME__ "\n");
 		fclose(f);
 	}
-	if(freopen("boot_stdout.log", "w", stdout))
+	if(freopen("sdmc:/3ds/revcs/boot_stdout.log", "w", stdout))
 		setvbuf(stdout, NULL, _IOLBF, 0);
 }
 
 void
 BootLog(const char *fmt, ...)
 {
-	FILE *f = fopen("boot.log", "a");
+	FILE *f = fopen("sdmc:/3ds/revcs/boot.log", "a");
 	if(f == NULL)
 		return;
 	struct mallinfo mi = mallinfo();
