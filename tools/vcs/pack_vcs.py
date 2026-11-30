@@ -224,6 +224,87 @@ def compare_folders(old, new):
     return lines
 
 
+def col_records(path):
+    """[(lower-case model name, raw COL record bytes)] of a COL1 file."""
+    data, out, i = open(path, "rb").read(), [], 0
+    while i + 8 <= len(data) and data[i:i + 4] in (b"COLL", b"COL2", b"COL3"):
+        size = struct.unpack_from("<I", data, i + 4)[0]
+        name = data[i + 8:i + 30].split(b"\0")[0].decode("latin-1").lower()
+        out.append((name, data[i:i + 8 + size]))
+        i += 8 + size
+    return out
+
+
+def find_ci(root, rel):
+    """Case-insensitive path lookup under root (the 3DS SD card ignores case)."""
+    path = root
+    for part in rel.replace("\\", "/").split("/"):
+        names = {n.lower(): n for n in os.listdir(path)} if os.path.isdir(path) else {}
+        if part.lower() not in names:
+            return None
+        path = os.path.join(path, names[part.lower()])
+    return path
+
+
+def check_level(out, dat_lines, archive_cols):
+    """Load-time invariants the engine does not check (each broke a 3DS boot):
+    one definition per model name, 2dfx rows on defined models, and
+    collision for every placed model. Exits on a violation."""
+    defs, fx, placed, cols, errors = {}, [], set(), set(), []
+    for line in dat_lines:
+        word, _, rest = line.partition(" ")
+        rest = rest.strip()
+        if word.upper() == "COLFILE":
+            p = find_ci(out, rest.split(None, 1)[1])
+            if p:
+                cols |= {n for n, _ in col_records(p)}
+            continue
+        if word.upper() not in ("IDE", "IPL"):
+            continue
+        p = find_ci(out, rest)
+        if p is None:
+            errors.append(f"{line}: file missing")
+            continue
+        sec = None
+        for l in read_lines(p):
+            f = [x.strip() for x in l.split("#", 1)[0].split(",")]
+            if len(f) == 1:
+                if f[0]:
+                    sec = None if f[0].lower() == "end" else f[0].lower()
+                continue
+            if word.upper() == "IDE" and sec in ("objs", "tobj", "peds", "cars", "weap", "hier"):
+                name = f[1].lower()
+                if name in defs and defs[name] != f[0]:
+                    errors.append(f"model {f[1]} defined twice (ids {defs[name]} and {f[0]})")
+                defs[name] = f[0]
+            elif word.upper() == "IDE" and sec == "2dfx":
+                fx.append(f[0])
+            elif word.upper() == "IPL" and sec == "inst":
+                placed.add(f[1].lower())
+    for src in archive_cols:
+        path = src if isinstance(src, str) else None
+        if path:
+            cols |= {n for n, _ in col_records(path)}
+        else:
+            with open(src[0], "rb") as fh:
+                fh.seek(src[1] * SECTOR)
+                tmp = fh.read(src[2] * SECTOR)
+            i = 0
+            while i + 8 <= len(tmp) and tmp[i:i + 4] in (b"COLL", b"COL2", b"COL3"):
+                cols.add(tmp[i + 8:i + 30].split(b"\0")[0].decode("latin-1").lower())
+                i += 8 + struct.unpack_from("<I", tmp, i + 4)[0]
+    ids = set(defs.values())
+    bad_fx = sorted({i for i in fx if i not in ids}, key=int)
+    if bad_fx:
+        errors.append(f"2dfx rows for undefined ids: {', '.join(bad_fx[:20])}")
+    no_col = sorted(n for n in placed if n not in cols)
+    if no_col:
+        errors.append(f"{len(no_col)} placed models without collision: {', '.join(no_col[:20])}")
+    if errors:
+        sys.exit("level check failed:\n  " + "\n  ".join(errors))
+    return [f"level check: {len(defs)} models, {len(placed)} placed, {len(fx)} 2dfx rows, all consistent"]
+
+
 def write_renamed_splash(src, dst, name):
     """Copy a one-texture TXD, renaming its texture (LoadSplash looks it up by name)."""
     data = bytearray(open(src, "rb").read())
@@ -268,6 +349,8 @@ def main():
     args = ap.parse_args()
 
     report = []
+    import tempfile
+    build_tmp = tempfile.mkdtemp(prefix="pack_vcs_")
     img_files = []		# (archive name, source path) or (archive name, (img path, off, size))
     taken = set()
 
@@ -403,7 +486,33 @@ def main():
                 add_img(txd + ".txd", os.path.join(args.prop_models, files[txd.lower() + ".txd"]))
                 prop_txds.add(txd.lower())
             prop_ide.append(d)
-        add_img("vcsprops.col", os.path.join(args.props, "objcol.col"))
+        # A model must be defined once and get its collision from one file:
+        # the engine attaches collision by name to the first match, so a prop
+        # also listed in the collision layer (shop and garage doors...) would
+        # be left without any and crash when placed.
+        prop_names = {d[1].lower() for d in prop_ide}
+        clash_ids = {r[0] for r in col_ide if r[1].lower() in prop_names}
+        if clash_ids:
+            dropped_col = sum(1 for r in col_ipl if r[0] in clash_ids)
+            col_ide = [r for r in col_ide if r[0] not in clash_ids]
+            col_ipl = [r for r in col_ipl if r[0] not in clash_ids]
+            report.append(f"collision layer: {len(clash_ids)} models are props, left to the props "
+                          f"({dropped_col} placements dropped)")
+        area_col = set()
+        if args.col_dir:
+            for f in os.listdir(args.col_dir):
+                if f.lower().endswith(".col") and not junk(f):
+                    area_col |= {n for n, _ in col_records(os.path.join(args.col_dir, f))}
+        recs = [(n, b) for n, b in col_records(os.path.join(args.props, "objcol.col")) if n not in area_col]
+        prop_col = os.path.join(build_tmp, "vcsprops.col")
+        with open(prop_col, "wb") as f:
+            f.write(b"".join(b for _, b in recs))
+        missing_col = sorted(prop_names - area_col - {n for n, _ in recs})
+        if missing_col:
+            sys.exit(f"props without collision: {', '.join(missing_col)}")
+        add_img("vcsprops.col", prop_col)
+        report.append(f"props: collision for {len(recs)} from game.dat, "
+                      f"{len(prop_names) - len(recs)} from the area files")
         report.append(f"props: {len(prop_ide)} models, {len(prop_ipl)} placements, {len(prop_txds)} TXDs "
                       f"({no_model} world-building rows, {no_def} without IDE, {lod} low-detail left out)")
 
@@ -640,6 +749,7 @@ def main():
     out_lines += vcs_ipls
     with open(os.path.join(args.out, "DATA", "gta_vcs.dat"), "w") as f:
         f.write("\n".join(out_lines) + "\n")
+    report += check_level(args.out, out_lines, [src for name, src in img_files if name.lower().endswith(".col")])
 
     n = {e: sum(1 for nm, _ in img_files if nm.lower().endswith(e)) for e in (".dff", ".txd", ".col", ".ifp")}
     report.append(f"world: {len(kept_ipl)} buildings, ids {args.first_id}..{args.first_id + len(new_id) - 1}")

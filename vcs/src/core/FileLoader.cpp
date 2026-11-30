@@ -1322,6 +1322,16 @@ CFileLoader::LoadObjectInstance(const char *line)
 	if(mi == nil)
 		return;
 	assert(mi->IsSimple());
+#ifdef REVCS_3DS_BUILD
+	// Adding an entity reads its collision bounds; one without collision
+	// would crash, so leave it out and say so (pack_vcs.py checks this too).
+	if(mi->GetColModel() == nil){
+		static int reported;
+		if(reported++ < 10)
+			BootLog("IPL: %s (%d) has no collision, not placed", mi->GetModelName(), id);
+		return;
+	}
+#endif
 
 	if(!CStreaming::IsObjectInCdImage(id))
 		debug("Not in cdimage %s\n", mi->GetModelName());
