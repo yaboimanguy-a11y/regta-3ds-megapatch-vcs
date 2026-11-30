@@ -33,7 +33,7 @@ enum Config {
 	NUMOBJECTINFO = 210,
 
 	// Pool sizes
-	NUMPTRNODES = 50000,	// only 30100
+	NUMPTRNODES = 100000,	// reVCS: big VCS collision pieces span many sectors (LCS: 50000)
 	NUMENTRYINFOS = 4000,
 	NUMPEDS = 140,		// only 70
 	NUMVEHICLES = 110,	// only 70
@@ -42,7 +42,7 @@ enum Config {
 	NUMOBJECTS = 475,
 	NUMDUMMIES = 3000,
 	NUMAUDIOSCRIPTOBJECTS = 192,
-	NUMCOLMODELS = 4400,
+	NUMCOLMODELS = 14000,	// reVCS: ~9,800 world + LCS stand-ins (LCS: 4400)
 	NUMCUTSCENEOBJECTS = 50,	// not a pool in VC
 
 	NUMANIMBLOCKS = 60,

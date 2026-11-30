@@ -30,6 +30,7 @@
 #include "ColStore.h"
 #include "Occlusion.h"
 #include "BootLog3DS.h"
+#include "Pools.h"
 
 char CFileLoader::ms_line[256];
 
@@ -129,7 +130,10 @@ CFileLoader::LoadLevel(const char *filename)
 	}
 
 	CFileMgr::CloseFile(fd);
-	BootLog("LoadLevel: level file done");
+	BootLog("LoadLevel: level file done; pools: ptr nodes %d/%d, buildings %d/%d, col models %d/%d",
+	        CPools::GetPtrNodePool()->GetNoOfUsedSpaces(), NUMPTRNODES,
+	        CPools::GetBuildingPool()->GetNoOfUsedSpaces(), NUMBUILDINGS,
+	        CPools::GetColModelPool()->GetNoOfUsedSpaces(), NUMCOLMODELS);
 	RwTexDictionarySetCurrent(savedTxd);
 
 	int i;

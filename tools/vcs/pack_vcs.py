@@ -42,6 +42,7 @@ import subprocess
 import sys
 
 SECTOR = 2048
+LOD_COL = re.compile(r"^(lod|islandlod)|_far\d*$", re.I)
 MAX_BASENAME = 20
 
 
@@ -170,7 +171,15 @@ def main():
     if args.col_defs:
         secs = ide_sections(read_lines(args.col_defs))
         col_ide, col_ipl = secs.get("objs", []), secs.get("inst", [])
-        report.append(f"collision layer: {len(col_ide)} models, {len(col_ipl)} placements")
+        # Low-detail stand-ins (lod*, islandlod*, pm_far*) duplicate the full
+        # collision and span hundreds of world sectors each (one list node per
+        # sector), so they are left out.
+        lod = {r[0] for r in col_ide if LOD_COL.search(r[1])}
+        col_ide = [r for r in col_ide if r[0] not in lod]
+        dropped_lod = sum(1 for r in col_ipl if r[0] in lod)
+        col_ipl = [r for r in col_ipl if r[0] not in lod]
+        report.append(f"collision layer: {len(col_ide)} models, {len(col_ipl)} placements "
+                      f"({len(lod)} low-detail models, {dropped_lod} placements left out)")
 
     # ---- optional VCS shared models ----
     if args.models:
