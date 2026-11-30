@@ -18,14 +18,14 @@ BootLogOpen(void)
 		fclose(f);
 	}
 	if(freopen("boot_stdout.log", "w", stdout))
-		setvbuf(stdout, nil, _IOLBF, 0);
+		setvbuf(stdout, NULL, _IOLBF, 0);
 }
 
 void
 BootLog(const char *fmt, ...)
 {
 	FILE *f = fopen("boot.log", "a");
-	if(f == nil)
+	if(f == NULL)
 		return;
 	struct mallinfo mi = mallinfo();
 	fprintf(f, "[%6llu ms] [linear %5lu KB free, heap %6d KB used] ",
