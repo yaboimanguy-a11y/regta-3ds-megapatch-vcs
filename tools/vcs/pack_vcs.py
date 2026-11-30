@@ -482,16 +482,28 @@ def main():
         # the VCS definitions win, so drop those rows from LCS's generic.ide.
         generic_out = os.path.join(args.out, "DATA", "MAPS", "generic.ide")
         os.makedirs(os.path.dirname(generic_out), exist_ok=True)
-        dropped_generic = []
+        # Their 2dfx (lights) and path rows refer to the same ids and go too:
+        # a 2dfx row for an undefined id crashes Load2dEffect.
+        generic_lines = read_lines(os.path.join(maps, "generic.ide"))
+        dropped_generic, dropped_ids, sec = [], set(), None
+        for line in generic_lines:
+            fields = [x.strip() for x in line.split("#", 1)[0].split(",")]
+            if len(fields) == 1 and fields[0]:
+                sec = None if fields[0].lower() == "end" else fields[0].lower()
+            elif sec in ("objs", "tobj") and len(fields) > 2 and fields[1].lower() in prop_model_names:
+                dropped_generic.append(fields[1])
+                dropped_ids.add(fields[0])
+        dropped_rows = 0
         with open(generic_out, "w", encoding="latin-1") as f:
-            for line in read_lines(os.path.join(maps, "generic.ide")):
-                fields = [x.strip() for x in line.split("#", 1)[0].split(",")]
-                if len(fields) > 2 and fields[1].lower() in prop_model_names:
-                    dropped_generic.append(fields[1])
+            for line in generic_lines:
+                first = line.split("#", 1)[0].split(",")[0].strip()
+                if "," in line.split("#", 1)[0] and first in dropped_ids:
+                    dropped_rows += 1
                     continue
                 f.write(line + "\n")
         if dropped_generic:
-            report.append(f"generic.ide: {len(dropped_generic)} LCS rows replaced by VCS props "
+            report.append(f"generic.ide: {len(dropped_generic)} LCS models replaced by VCS props, "
+                          f"{dropped_rows} rows dropped with their 2dfx/path rows "
                           f"({', '.join(sorted(dropped_generic))})")
         for rel in ("anim", "TEXT", "neo", os.path.join("models", "generic"), os.path.join("models", "coll")):
             copy_tree(rel)

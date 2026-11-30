@@ -1129,6 +1129,13 @@ CFileLoader::Load2dEffect(const char *line)
 	CTxdStore::SetCurrentTxd(CTxdStore::FindTxdSlot("particle"));
 
 	mi = CModelInfo::GetModelInfo(id);
+#ifdef REVCS_3DS_BUILD
+	// reVCS replaces some LCS generic models; skip effects left without a model.
+	if(mi == nil){
+		CTxdStore::PopCurrentTxd();
+		return;
+	}
+#endif
 	effect = CModelInfo::Get2dEffectStore().Alloc();
 	mi->Add2dEffect(effect);
 	effect->pos = CVector(x, y, z);
