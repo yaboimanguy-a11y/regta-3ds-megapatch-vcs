@@ -1,4 +1,5 @@
 #include "common.h"
+#include "BootLog3DS.h"
 #ifdef _3DS
 #include "../../../../common/3ds/PS2GraphicsProfile.h"
 #endif
@@ -88,7 +89,6 @@
 #endif
 #ifdef USE_OUR_VERSIONING
 #include "GitSHA1.h"
-#include "BootLog3DS.h"
 #endif
 
 GlobalScene Scene;

@@ -1,4 +1,5 @@
 #include "common.h"
+#include "BootLog3DS.h"
 #include "platform.h"
 
 #include "Game.h"
@@ -138,7 +139,6 @@ void DoRWStuffEndOfFrame(void);
 #ifdef _3DS
 #include <3ds.h>
 #include "../../../common/3ds/GameInstallation.h"
-#include "BootLog3DS.h"
 static void
 Show3DSStartupError(const char *text, bool gameFont = true)
 {

@@ -1,4 +1,5 @@
 #include "common.h"
+#include "BootLog3DS.h"
 
 #include "Script.h"
 #include "ScriptCommands.h"
@@ -52,7 +53,6 @@
 #include "smallHeap.h"
 #ifdef USE_ADVANCED_SCRIPT_DEBUG_OUTPUT
 #include <stdarg.h>
-#include "BootLog3DS.h"
 #endif
 
 //--LCS: file done except TODOs and command table
