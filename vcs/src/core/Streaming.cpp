@@ -894,6 +894,17 @@ CStreaming::RequestModel(int32 id, int32 flags)
 {
 	CSimpleModelInfo *mi;
 
+#ifdef REVCS_3DS_BUILD
+	// Leftover LCS code asks for models VCS does not have (their lookups return
+	// -1). Ignore those requests instead of indexing with them.
+	if(id < 0 || id >= NUMSTREAMINFO || (id < MODELINFOSIZE && CModelInfo::GetModelInfo(id) == nil)){
+		static int reported;
+		if(reported++ < 20)
+			BootLog("RequestModel: ignored request for missing model %d", (int)id);
+		return;
+	}
+#endif
+
 	if(ms_aInfoForModel[id].m_loadState == STREAMSTATE_INQUEUE){
 		// updgrade to priority
 		if(flags & STREAMFLAGS_PRIORITY && !ms_aInfoForModel[id].IsPriority()){
@@ -1053,6 +1064,10 @@ void
 CStreaming::RequestIslands(eLevelName level)
 {
 	ISLAND_LOADING_ISNT(HIGH)
+#ifdef REVCS_3DS_BUILD
+	// Liberty City's whole-island LOD models; Vice City has none.
+	return;
+#endif
 	switch(level){
 	case LEVEL_INDUSTRIAL:
 		RequestModel(islandLODcomInd, BIGBUILDINGFLAGS);
