@@ -1,8 +1,11 @@
 # Pins for fetch_ffmpeg.sh / fetch_ffmpeg.ps1: one line per platform,
-# "platform  version  url  sha256". Fill in a real version/url/hash before
-# the first real CI run — these are placeholders, not verified pins.
+# "platform  version  url  sha256". Each hash below was verified by hand
+# (downloaded, shasum -a 256, and for the GitHub-hosted ones cross-checked
+# against the release's own checksums.sha256) before being pinned here —
+# see the PR/commit that added it for how. Re-verify the same way before
+# bumping a version.
 #
 # platform  version  url  sha256
-macos     UNVERIFIED  https://evermeet.cx/ffmpeg/get/ffmpeg/zip  UNVERIFIED
-linux     UNVERIFIED  https://github.com/BtbN/FFmpeg-Builds/releases  UNVERIFIED
-windows   UNVERIFIED  https://github.com/BtbN/FFmpeg-Builds/releases  UNVERIFIED
+macos     9.1         https://evermeet.cx/ffmpeg/ffmpeg-9.1.zip                                                                          9962f7b3c01af9ac89673c91df9ef998343a280ac0857c295e2d2a301820598a
+linux     n9.1        https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.1-latest-linux64-gpl-9.1.tar.xz   1f5db9b55955cab7659996a1b84a93b99e2e6900233fac66cfb048c9a4cb1f4a
+windows   n9.1        https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.1-latest-win64-gpl-9.1.zip        5533924cb753e4d19b0a50d87adee690766718308434965a06df743459367cc3

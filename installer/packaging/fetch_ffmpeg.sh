@@ -32,10 +32,18 @@ trap 'rm -rf "$work_dir"' EXIT
 
 archive="$work_dir/ffmpeg-download"
 curl -fsSL "$url" -o "$archive"
-echo "$sha256  $archive" | shasum -a 256 -c -
+if command -v sha256sum >/dev/null 2>&1; then
+	echo "$sha256  $archive" | sha256sum -c -
+else
+	echo "$sha256  $archive" | shasum -a 256 -c -
+fi
 
 case "$url" in
-	*.zip) unzip -p "$archive" '*/ffmpeg' > "$out_dir/ffmpeg" || unzip -p "$archive" 'ffmpeg' > "$out_dir/ffmpeg" ;;
+	*.zip)
+		if ! unzip -p "$archive" '*/ffmpeg' > "$out_dir/ffmpeg" 2>/dev/null || [ ! -s "$out_dir/ffmpeg" ]; then
+			unzip -p "$archive" 'ffmpeg' > "$out_dir/ffmpeg"
+		fi
+		;;
 	*.tar.xz|*.tar.gz) tar -xf "$archive" -O --wildcards '*/bin/ffmpeg' > "$out_dir/ffmpeg" ;;
 	*) echo "Don't know how to extract $url" >&2; exit 5 ;;
 esac

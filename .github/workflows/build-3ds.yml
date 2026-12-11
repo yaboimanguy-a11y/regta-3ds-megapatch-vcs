@@ -131,6 +131,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Set up MSVC (Windows, for lcs_vb_decode's cl.exe)
+        if: matrix.platform == 'windows'
+        uses: ilammy/msvc-dev-cmd@v1
       - name: Build the LCS audio decoder (POSIX)
         if: matrix.platform != 'windows'
         run: sh installer/packaging/build_lcs_decoder.sh
