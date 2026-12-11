@@ -3,6 +3,11 @@
 #include <cstdio>
 #include <vector>
 
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
+
 namespace {
 
 constexpr std::size_t kBlockSize = 0x2000;
@@ -49,6 +54,10 @@ void DecodeLine(const uint8_t *input, VagState &state, int16_t *output)
 
 int main(int argc, char **argv)
 {
+#ifdef _WIN32
+	// raw PCM goes to stdout: keep Windows from turning 0x0A into CR LF
+	_setmode(_fileno(stdout), _O_BINARY);
+#endif
 	if (argc != 2) {
 		std::fprintf(stderr, "usage: %s input.VB\n", argv[0]);
 		return 2;
