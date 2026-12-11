@@ -48,7 +48,9 @@ export DEVKITARM=/path/to/devkitARM-r55
 This produces `III/build/re3.elf` and `III/build/re3.3dsx`.
 Keep the `vendor` links to `../common` intact.
 
-Prepare your PC data and install the executable:
+Prepare your PC data and install the executable. Non-technical players can
+use the [REGTA Installer](../README.md#preparing-game-data) instead of this
+script — same result, no terminal:
 
 ```sh
 ./scripts/setup-game.sh re3 "/path/to/GTA III" "/Volumes/SD/3ds"

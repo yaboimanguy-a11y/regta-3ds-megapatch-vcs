@@ -191,6 +191,18 @@ builds load it from the matching folder under `sdmc:/3ds/`.
 
 ## Preparing game data
 
+**Easiest: download the REGTA Installer** for your OS from the
+[latest release](../../releases/latest) (`REGTA-Installer-macOS`,
+`REGTA-Installer-Windows.exe` or `REGTA-Installer-Linux`) and run it. It's a
+small wizard — pick your game, point it at your original game data and at
+your SD card, and it does everything `scripts/setup-game.sh` does below,
+with no terminal and nothing else to install (ffmpeg and the audio decoder
+are bundled). It covers `re3`/`revc`/`relcs`, and reVCS too when that build
+includes the separately-distributed reVCS converter. See
+[`installer/README.md`](installer/README.md) for how it works.
+
+The rest of this section is the scripted path the installer wraps —
+useful for scripting, CI, or if you'd rather not run a downloaded binary.
 Run the interactive helper with no arguments:
 
 ```sh

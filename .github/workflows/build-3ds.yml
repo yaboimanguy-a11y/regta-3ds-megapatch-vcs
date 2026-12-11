@@ -101,3 +101,58 @@ jobs:
             packaging/production_cia/output/*.cia
             packaging/production_cia/output/*.3dsx
           if-no-files-found: error
+
+  # The GUI data-setup installer (installer/), packaged per OS with
+  # PyInstaller. Independent of the game builds above: it only needs the
+  # repo's own Python sources plus a bundled ffmpeg/lcs_vb_decode.
+  #
+  # continue-on-error is set at the job level because installer/packaging/
+  # ffmpeg-hashes.txt still has placeholder pins (see installer/bundled/
+  # README.md) — fill those in with a real version/url/sha256 per platform
+  # before relying on this job, then drop continue-on-error.
+  package-installer:
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            platform: macos
+            artifact: 'installer/packaging/dist/REGTA Installer.app'
+          - os: windows-latest
+            platform: windows
+            artifact: installer/packaging/dist/REGTA-Installer.exe
+          - os: ubuntu-latest
+            platform: linux
+            artifact: installer/packaging/dist/REGTA-Installer
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build the LCS audio decoder (POSIX)
+        if: matrix.platform != 'windows'
+        run: sh installer/packaging/build_lcs_decoder.sh
+      - name: Build the LCS audio decoder (Windows)
+        if: matrix.platform == 'windows'
+        run: pwsh installer/packaging/build_lcs_decoder.ps1
+      - name: Fetch bundled ffmpeg (POSIX)
+        if: matrix.platform != 'windows'
+        run: sh installer/packaging/fetch_ffmpeg.sh
+      - name: Fetch bundled ffmpeg (Windows)
+        if: matrix.platform == 'windows'
+        run: pwsh installer/packaging/fetch_ffmpeg.ps1
+      - name: Install PyInstaller
+        run: pip install pyinstaller
+      - name: Build the installer
+        run: >
+          pyinstaller --distpath installer/packaging/dist
+          --workpath installer/packaging/build --noconfirm
+          installer/packaging/installer.spec
+      - name: Upload REGTA-Installer-${{ matrix.platform }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: REGTA-Installer-${{ matrix.platform }}-${{ github.sha }}
+          path: ${{ matrix.artifact }}
+          if-no-files-found: error

@@ -54,6 +54,10 @@ The outputs are `miami/build/miami.elf` and `miami/build/miami.3dsx`.
 The install helper renames the executable to `revc.3dsx`. The build helper
 sets the loading, lower-screen and `OPTIMIZED_BUILD=1` options.
 
+Non-technical players can use the
+[REGTA Installer](../README.md#preparing-game-data) instead of this script
+— same result, no terminal:
+
 ```sh
 ./scripts/setup-game.sh revc "/path/to/Vice City" "/Volumes/SD/3ds"
 ./scripts/install-3dsx.sh revc "/Volumes/SD/3ds"

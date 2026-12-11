@@ -41,7 +41,9 @@ for that step; simply extracting the ISO is not the same as converting its
 assets.
 
 Use the repository-level setup helper from the root of
-REGTA-3DSPort-Complete:
+REGTA-3DSPort-Complete. Non-technical players can use the
+[REGTA Installer](../README.md#preparing-game-data) instead — same result,
+no terminal:
 
 ```sh
 ./scripts/setup-game.sh relcs "/path/to/extracted/LCS" "/Volumes/SD/3ds"

@@ -1,0 +1,8 @@
+# Pins for fetch_ffmpeg.sh / fetch_ffmpeg.ps1: one line per platform,
+# "platform  version  url  sha256". Fill in a real version/url/hash before
+# the first real CI run — these are placeholders, not verified pins.
+#
+# platform  version  url  sha256
+macos     UNVERIFIED  https://evermeet.cx/ffmpeg/get/ffmpeg/zip  UNVERIFIED
+linux     UNVERIFIED  https://github.com/BtbN/FFmpeg-Builds/releases  UNVERIFIED
+windows   UNVERIFIED  https://github.com/BtbN/FFmpeg-Builds/releases  UNVERIFIED
