@@ -563,7 +563,10 @@ int8 CRunningScript::ProcessCommands1000To1099(int32 command)
 		script_assert(pVehicle);
 		script_assert(ScriptParams[1] >= 0 && ScriptParams[1] < ARRAY_SIZE(pVehicle->pPassengers));
 		CPed* pPassenger = pVehicle->pPassengers[ScriptParams[1]];
-		ScriptParams[0] = CPools::GetPedPool()->GetIndex(pPassenger);
+		// An empty seat is normal here (see IS_CAR_PASSENGER_SEAT_FREE just
+		// above): GetIndex(nil) has no null check and reads out of the pool's
+		// bounds, crashing instead of reporting "no ped".
+		ScriptParams[0] = pPassenger ? CPools::GetPedPool()->GetIndex(pPassenger) : -1;
 		StoreParameters(&m_nIp, 1);
 		return 0;
 	}
