@@ -11,12 +11,12 @@ instead of crashing out.
 import queue
 import threading
 import tkinter as tk
-from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from .core import vcs_pipeline
 from .core.games import GAMES, ORDER
 from .core.pipeline import InstallError, Progress, check, install
+from .core.validate import sd_3ds_folder
 
 APP_TITLE = "REGTA Installer"
 
@@ -136,7 +136,7 @@ class InstallerApp(tk.Tk):
 
         ttk.Label(self.container, text="Your converted/PS2 LCS data folder:").pack(anchor="w")
         self._folder_picker(self.lcs_source_dir, "Choose folder…")
-        ttk.Label(self.container, text="Your Vice City Stories disc image (.iso):").pack(anchor="w", pady=(12, 0))
+        ttk.Label(self.container, text="Your Vice City Stories PS2 disc image, US release (.iso):").pack(anchor="w", pady=(12, 0))
         self._file_picker(self.vcs_iso_path, "Choose .iso…", filetypes=[("Disc image", "*.iso")])
 
         self._nav(back=self.show_welcome, next_command=self.show_sd)
@@ -182,9 +182,8 @@ class InstallerApp(tk.Tk):
             if not chosen:
                 messagebox.showerror(APP_TITLE, "Choose your SD card's folder first.")
                 return
-            path = Path(chosen)
-            if path.name != "3ds":
-                self.sd_3ds_dir.set(str(path / "3ds"))
+            folders = {game.runtime_dir for game in GAMES.values()} | {"revcs"}
+            self.sd_3ds_dir.set(sd_3ds_folder(chosen, folders))
             self.show_review()
 
         self._nav(back=self.show_source, next_command=continue_)

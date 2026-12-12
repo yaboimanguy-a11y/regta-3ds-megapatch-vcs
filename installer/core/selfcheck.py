@@ -5,6 +5,7 @@ on every OS, so a file left out of installer.spec fails the build instead of
 failing on a player's machine part-way through setup.
 """
 
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -18,6 +19,13 @@ def find_problems():
     for name in ("ffmpeg", "lcs_vb_decode", "revcs-converter"):
         if bundled.find_tool(name) is None:
             problems.append(f"Tool isn't bundled: {name}")
+    converter = bundled.find_tool("revcs-converter")
+    if converter is not None:
+        # it unpacks its own files and starts every tool the conversion uses
+        check = subprocess.run([str(converter), "--self-check"], stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+        if check.returncode != 0:
+            problems.append(f"reVCS converter: {check.stdout.strip()}")
 
     with tempfile.TemporaryDirectory() as temporary:
         for game, info in GAMES.items():

@@ -52,6 +52,16 @@ def validate_source(game: str, source_dir: str) -> ProblemList:
     return problems
 
 
+def sd_3ds_folder(chosen: str, game_folders) -> str:
+    """The SD card's 3ds folder, from whichever folder the player picked: the
+    card itself, the 3ds folder (some cards show it as 3DS) or a game's
+    folder in it. Data one folder too deep is a black screen on the console."""
+    path = Path(chosen)
+    if path.name.lower() in game_folders and path.parent.name.lower() == "3ds":
+        path = path.parent
+    return str(path if path.name.lower() == "3ds" else path / "3ds")
+
+
 def validate_placement(source_dir: str, target_dir: str) -> ProblemList:
     """Refuse to place the SD output inside the original game folder."""
     problems = ProblemList()
