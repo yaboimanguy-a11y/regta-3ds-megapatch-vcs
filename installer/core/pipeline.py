@@ -27,6 +27,13 @@ class Progress:
         pass
 
 
+def override_path(game: str, relative: str) -> Path:
+    """Where a curated override lives, in a checkout or a packaged build
+    (installer.spec keeps the repository layout)."""
+    project_root = Path(__file__).resolve().parent.parent.parent
+    return project_root / "gamefiles" / game / relative
+
+
 def check(game: str, source_dir: str, sd_3ds_dir: str):
     """Returns the target folder and any problems found, without copying
     anything. Lets the GUI show errors before starting real work."""
@@ -43,7 +50,6 @@ def install(game: str, source_dir: str, sd_3ds_dir: str, progress: Progress = Pr
     if problems:
         raise InstallError("\n".join(problems))
 
-    project_root = Path(__file__).resolve().parent.parent.parent
     Path(target).mkdir(parents=True, exist_ok=True)
 
     progress.stage(f"Copying {info.label} data")
@@ -68,7 +74,7 @@ def install(game: str, source_dir: str, sd_3ds_dir: str, progress: Progress = Pr
 
     progress.stage("Applying the hardware-tested REGTA 3DS runtime overrides")
     for relative in info.overrides:
-        source_path = project_root / "gamefiles" / game / relative
+        source_path = override_path(game, relative)
         if not source_path.exists():
             raise InstallError(f"Required runtime override is missing: {source_path}")
         filecopy.copy_path(source_path, Path(target) / relative, on_file=progress.file_done)

@@ -18,11 +18,29 @@ datas = []
 if bundled_dir.is_dir():
     datas.append((str(bundled_dir), f"bundled/{platform_dir}"))
 
+# Repository files the installer reads at runtime. They keep their repository
+# paths inside the bundle, because installer/core finds them relative to its
+# own location. Only the curated overrides are taken, not all of gamefiles/.
+sys.path.insert(0, str(project_root))
+from installer.core.games import GAMES
+
+runtime_files = ["miami/tools/convert_vc_radio_3ds.py"]
+for info in GAMES.values():
+    runtime_files += [f"gamefiles/{info.id}/{relative}" for relative in info.overrides]
+for relative in runtime_files:
+    source = project_root / relative
+    if not source.exists():
+        raise SystemExit(f"Runtime file is missing: {source}")
+    destination = relative if source.is_dir() else str(Path(relative).parent)
+    datas.append((str(source), destination))
+
 a = Analysis(
     [str(project_root / "installer" / "__main__.py")],
     pathex=[str(project_root)],
     datas=datas,
-    hiddenimports=["tkinter"],
+    # The last three are imported by convert_vc_radio_3ds.py, which is loaded by
+    # path, so PyInstaller can't see what it needs.
+    hiddenimports=["tkinter", "argparse", "shutil", "tempfile"],
     hookspath=[],
     excludes=[],
     noarchive=False,

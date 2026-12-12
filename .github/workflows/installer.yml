@@ -18,6 +18,8 @@ on:
     branches: [feature/gui-installer, main]
     paths:
       - 'installer/**'
+      - 'gamefiles/**'
+      - 'miami/tools/convert_vc_radio_3ds.py'
       - '.github/workflows/installer.yml'
 
 env:
@@ -72,6 +74,21 @@ jobs:
           "$b/ffmpeg${{ matrix.exe }}" -hide_banner -version | head -1
       - name: GUI installer
         run: python -m PyInstaller --distpath installer/packaging/dist --workpath installer/packaging/build --noconfirm installer/packaging/installer.spec
+      - name: self-check the packaged app
+        run: |
+          case ${{ matrix.platform }} in
+          windows) app="installer/packaging/dist/REGTA-Installer.exe" ;;
+          macos) app="installer/packaging/dist/REGTA Installer.app/Contents/MacOS/REGTA-Installer" ;;
+          *) app="installer/packaging/dist/REGTA-Installer" ;;
+          esac
+          # Run from elsewhere so nothing is picked up from the checkout.
+          app="$PWD/$app"
+          cd "$RUNNER_TEMP"
+          status=0
+          "$app" --self-check self-check.txt || status=$?
+          cat self-check.txt
+          [ "$status" = 0 ]
+          grep -q '^self-check passed$' self-check.txt
       - name: zip
         run: |
           p=${{ matrix.platform }}
