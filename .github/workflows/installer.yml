@@ -54,7 +54,8 @@ jobs:
           grep " revcs-converter-$p.zip\$" SHA256SUMS > want.txt
           [ -s want.txt ]
           if command -v sha256sum >/dev/null; then sha256sum -c want.txt; else shasum -a 256 -c want.txt; fi
-          if [ "$p" = macos ]; then ditto -x -k "revcs-converter-$p.zip" .; else unzip -q "revcs-converter-$p.zip"; fi
+          # Windows' bash has no unzip; Python's loses the mode bits, set again below
+          if [ "$p" = macos ]; then ditto -x -k "revcs-converter-$p.zip" .; else python -m zipfile -e "revcs-converter-$p.zip" .; fi
           cd ..
           b="installer/bundled/$p"
           mkdir -p "$b"
