@@ -49,12 +49,25 @@ def run(lcs_source_dir, vcs_iso_path, sd_3ds_dir, progress: Progress = Progress(
     Path(vcs_target).mkdir(parents=True, exist_ok=True)
 
     progress.stage("Converting Vice City Stories (this is the long step)")
-    result = subprocess.run(
+    # Streamed line by line: the conversion takes an hour or more, and its
+    # "== step" lines are the only sign it's still working.
+    tail = []
+    kwargs = {}
+    if hasattr(subprocess, "CREATE_NO_WINDOW"):
+        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW  # no console window on Windows
+    proc = subprocess.Popen(
         [converter, str(vcs_iso_path), relcs_target, vcs_target],
-        capture_output=True, text=True,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", bufsize=1, **kwargs,
     )
-    if result.returncode != 0:
-        raise InstallError(f"reVCS conversion failed:\n{result.stdout}\n{result.stderr}")
-    progress.log(result.stdout.strip())
+    for line in proc.stdout:
+        line = line.rstrip()
+        if not line:
+            continue
+        tail = (tail + [line])[-40:]
+        if line.startswith("== "):
+            progress.stage(line[3:])
+        progress.log(line)
+    if proc.wait() != 0:
+        raise InstallError("reVCS conversion failed:\n" + "\n".join(tail))
     progress.stage("Done")
     return vcs_target
