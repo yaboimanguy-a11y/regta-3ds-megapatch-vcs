@@ -11,9 +11,9 @@ takes the same three arguments as setup-vcs.sh:
 
 That binary is built from the private vcs/ checkout's own release pipeline
 (bundling vcs/tools/*.py and its WASM converters into one compiled
-executable — no .py files ship) and distributed through the private
-release channel, not this repository's CI. When it isn't bundled with this
-build of the installer, reVCS simply isn't offered as an option.
+executable — no .py files ship) and published on the reVCS releases;
+this repository's CI bundles that released binary. When it isn't bundled
+with a build of the installer, reVCS simply isn't offered as an option.
 """
 
 import subprocess

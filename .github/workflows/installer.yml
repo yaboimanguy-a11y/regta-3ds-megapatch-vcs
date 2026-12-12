@@ -1,0 +1,90 @@
+# The REGTA Installer GUI for Windows, macOS and Linux, built here in the
+# public repository.
+#
+# reVCS's converter is closed source, so it is not built here: the job takes
+# the published binaries from a reVCS release (revcs-converter-<os>.zip on
+# yaboimanguy-a11y/revcs-3ds-release), checks them against that release's
+# SHA256SUMS, and bundles the converter, ffmpeg and lcs_vb_decode from that
+# zip. These are the same files the command-line converter ships with.
+name: installer
+
+on:
+  workflow_dispatch:
+    inputs:
+      revcs_release:
+        description: reVCS release tag to take the converter from (empty = latest)
+        default: ''
+  push:
+    branches: [feature/gui-installer, main]
+    paths:
+      - 'installer/**'
+      - '.github/workflows/installer.yml'
+
+env:
+  REVCS_REPO: yaboimanguy-a11y/revcs-3ds-release
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, platform: windows, exe: .exe }
+          - { os: macos-latest, platform: macos, exe: '' }
+          - { os: ubuntu-22.04, platform: linux, exe: '' }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: python -m pip install pyinstaller
+      - name: reVCS converter from the release
+        run: |
+          p=${{ matrix.platform }}
+          tag="${{ inputs.revcs_release }}"
+          [ -n "$tag" ] || tag=$(gh release view -R "$REVCS_REPO" --json tagName --jq .tagName)
+          echo "reVCS release: $tag"
+          mkdir -p dl && cd dl
+          gh release download "$tag" -R "$REVCS_REPO" -p "revcs-converter-$p.zip" -p SHA256SUMS
+          grep " revcs-converter-$p.zip\$" SHA256SUMS > want.txt
+          [ -s want.txt ]
+          if command -v sha256sum >/dev/null; then sha256sum -c want.txt; else shasum -a 256 -c want.txt; fi
+          if [ "$p" = macos ]; then ditto -x -k "revcs-converter-$p.zip" .; else unzip -q "revcs-converter-$p.zip"; fi
+          cd ..
+          b="installer/bundled/$p"
+          mkdir -p "$b"
+          for t in revcs-converter lcs_vb_decode ffmpeg; do
+            cp "dl/revcs-converter-$p/$t${{ matrix.exe }}" "$b/"
+            chmod +x "$b/$t${{ matrix.exe }}"
+          done
+          ls -l "$b"
+      - name: smoke test
+        run: |
+          b="installer/bundled/${{ matrix.platform }}"
+          printf 'import sys\nprint("py ok", sys.argv[1:])\n' > t.py
+          "$b/revcs-converter${{ matrix.exe }}" --py -I t.py a b | grep -q "py ok"
+          "$b/ffmpeg${{ matrix.exe }}" -hide_banner -version | head -1
+      - name: GUI installer
+        run: python -m PyInstaller --distpath installer/packaging/dist --workpath installer/packaging/build --noconfirm installer/packaging/installer.spec
+      - name: zip
+        run: |
+          p=${{ matrix.platform }}
+          case $p in
+          windows)
+            pwsh -c "Compress-Archive -Path installer/packaging/dist/REGTA-Installer.exe -DestinationPath REGTA-Installer-reVCS-$p.zip" ;;
+          macos)
+            # ditto keeps the .app's symlinks and the executable bits
+            ditto -c -k --keepParent "installer/packaging/dist/REGTA Installer.app" "REGTA-Installer-reVCS-$p.zip" ;;
+          *)
+            (cd installer/packaging/dist && zip -q "../../../REGTA-Installer-reVCS-$p.zip" REGTA-Installer) ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ matrix.platform }}
+          path: REGTA-Installer-reVCS-${{ matrix.platform }}.zip
+          if-no-files-found: error

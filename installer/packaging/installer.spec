@@ -1,8 +1,8 @@
 # PyInstaller spec for the REGTA Installer GUI. One spec for all three OSes
 # (PyInstaller's own platform detection picks the right bootloader); the
-# CI workflow just runs `pyinstaller installer/packaging/installer.spec`
-# once per OS, after installer/bundled/<platform>/ has been filled in by
-# build_lcs_decoder.* and fetch_ffmpeg.*.
+# CI workflow (.github/workflows/installer.yml) runs it once per OS, after
+# installer/bundled/<platform>/ has been filled in from a reVCS release's
+# converter zip (or by build_lcs_decoder.* and fetch_ffmpeg.* by hand).
 #
 # Usage: pyinstaller --distpath dist --workpath build installer/packaging/installer.spec
 

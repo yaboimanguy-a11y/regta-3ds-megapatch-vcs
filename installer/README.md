@@ -38,6 +38,9 @@ developers and CI keep using `scripts/setup-game.sh` directly.
 `installer/core/vcs_pipeline.py` can drive the full Liberty City Stories →
 Vice City Stories pipeline, but only by shelling out to a prebuilt
 `revcs-converter` binary — it never imports or bundles any `vcs/` source.
-That binary is built and distributed separately, from the private `vcs/`
-checkout's own release pipeline; a build of this installer from the public
-repository simply doesn't include it, so reVCS won't appear as an option.
+That binary is closed source and built on the reVCS side; it is published as
+`revcs-converter-<os>.zip` on each reVCS release
+(https://github.com/yaboimanguy-a11y/revcs-3ds-release). This repository's
+CI (`.github/workflows/installer.yml`) downloads it, checks it against the
+release's `SHA256SUMS`, and bundles it, so the installer it builds offers
+reVCS. A local build without that binary simply doesn't show the option.

@@ -1,25 +1,29 @@
 # Bundled binaries
 
-Nothing in this folder is committed to the repository. CI fills it in at
-package time, right before running PyInstaller, so a packaged installer
-needs nothing installed on the end user's machine. A development checkout
-has this folder empty, and `installer/core/bundled.py` falls back to
-whatever is on `PATH` (plus an on-the-fly compile of `lcs_vb_decode` if a
-C++ compiler is available) — that's how the pipeline was tested locally.
+Nothing in this folder is committed to the repository. The CI workflow
+`.github/workflows/installer.yml` fills it in at package time, right before
+running PyInstaller, so a packaged installer needs nothing installed on the
+end user's machine. A development checkout has this folder empty, and
+`installer/core/bundled.py` falls back to whatever is on `PATH` (plus an
+on-the-fly compile of `lcs_vb_decode` if a C++ compiler is available).
 
 ## Layout CI produces
 
 ```text
 installer/bundled/
-├── macos/    ffmpeg, lcs_vb_decode
-├── windows/  ffmpeg.exe, lcs_vb_decode.exe
-└── linux/    ffmpeg, lcs_vb_decode
+├── macos/    revcs-converter, ffmpeg, lcs_vb_decode
+├── windows/  revcs-converter.exe, ffmpeg.exe, lcs_vb_decode.exe
+└── linux/    revcs-converter, ffmpeg, lcs_vb_decode
 ```
 
-`revcs-converter[.exe]` is **not** fetched by this repository's CI. It is
-built and bundled only by the private `vcs/` checkout's own release
-pipeline (see `installer/core/vcs_pipeline.py`); this public build never
-ships it, so reVCS simply doesn't appear as an installer option here.
+All three come from the published `revcs-converter-<os>.zip` of a reVCS
+release (https://github.com/yaboimanguy-a11y/revcs-3ds-release), checked
+against that release's `SHA256SUMS`. The reVCS converter is closed source and
+is not built here; the workflow only bundles its released binary. Its
+`workflow_dispatch` input `revcs_release` picks the release (default: latest).
+
+The sections below describe how those binaries are made on the reVCS side,
+and how to fill this folder by hand for a build without reVCS.
 
 ## ffmpeg
 
